@@ -296,8 +296,9 @@ export function parseIntent(raw: string, lex: Lexicon, today = todayStr()): Inte
   if (best && lex.categories.some((c) => c.slug === best!.slug)) { intent.category = best.slug; intent.detected.push('activity'); }
 
   // Origin ("from Kigali", "ngiye kuva i Kigali")
-  // Also "I'm in Musanze", "I live in Huye", "ndi i Musanze", "ntuye i Rubavu", "mvuye i Kigali": where the traveller is.
-  const originM = t.match(/(?:\bfrom|\bkuva(?: i| mu)?|\bdepart(?:ing)? from|\bleaving|\bi m (?:in|at|based in|staying in)|\bim (?:in|at)|\bi am (?:in|at|based in|staying in)|\bi (?:live|stay) in|\bbased in|\bstaying in|\b(?:ndi|ntuye|mba|nturuka|ndaturuka|mvuye|tuvuye|turi|dutuye) (?:i|mu|ku))\s+([a-z]+(?: [a-z]+)?)/);
+  // Also "my starting location is Musanze", "I'll start in Huye", "mpagurukira i Rubavu",
+  // "I'm in Musanze", "I live in Huye", "ndi i Musanze", "ntuye i Rubavu", "mvuye i Kigali": where the traveller is.
+  const originM = t.match(/(?:\bfrom|\bkuva(?: i| mu)?|\bdepart(?:ing)? from|\bleaving|\bi m (?:in|at|based in|staying in)|\bim (?:in|at)|\bi am (?:in|at|based in|staying in)|\bi (?:live|stay) in|\bbased in|\bstaying in|\b(?:ndi|ntuye|mba|nturuka|ndaturuka|mvuye|tuvuye|turi|dutuye) (?:i|mu|ku)|\b(?:starting (?:location|point|place|town)|start(?:ing)? point|departure (?:point|place|town|location))(?: is| will be| would be| should be)?(?: in| at| from)?|\borigin(?: is| will be| would be| should be)(?: in| at| from)?|\b(?:i ll |i will |we ll |we will )?start(?:ing)? (?:in|at)|\b(?:mpagurukira|nzahagurukira|ndahagurukira|duhagurukira|tuzahagurukira|turahagurukira)(?: ni)?(?: i| mu| ku)?)\s+([a-z]+(?: [a-z]+)?)/);
   const sortedLoc = [...lex.locations].sort((a, b) => b.term.length - a.term.length);
   if (originM) {
     const frag = originM[1];
@@ -312,7 +313,8 @@ export function parseIntent(raw: string, lex: Lexicon, today = todayStr()): Inte
   if (locHit) {
     intent.location = locHit.canonical; intent.detected.push('location');
     const before = withoutOrigin.split(new RegExp(`(^| )${locHit.term}( |$)`))[0].trim();
-    intent.placeRole = /\b(to|in|at|near|around|visit|visiting|towards|into|i|mu|ku|hafi ya|kujya)$/.test(before) ? 'destination' : 'bare';
+    // "what about Akagera?" / "how about Nyungwe" names a destination too
+    intent.placeRole = /\b(to|in|at|near|around|visit|visiting|towards|into|i|mu|ku|hafi ya|kujya)$/.test(before) || /\b(what|how) about$/.test(before) ? 'destination' : 'bare';
   }
   if (intent.origin && !intent.location) intent.placeRole = 'origin';
 
@@ -370,7 +372,7 @@ export function mergeContext(cur: Intent, prev?: Partial<{ budget: number; categ
 export function buildLexicon(cats: any[], dests: any[], trips: { starting_location: string; meeting_point: string }[],
   upcoming: { id: number; title: string }[] = []): Lexicon {
   // Also bus-stop names that are everyday English words ("save money", "base price"): never treated as a place in a search.
-  const GENERIC = new Set(['national', 'park', 'lake', 'eco', 'ibere', 'rya', 'rwanda', 'area', 'hill', 'forest', 'the', 'and', 'base', 'save', 'sake']);
+  const GENERIC = new Set(['national', 'park', 'lake', 'eco', 'ibere', 'rya', 'rwanda', 'area', 'hill', 'forest', 'the', 'and', 'base', 'save', 'sake', 'near', 'province']);
   const locs = new Map<string, string>();
   const add = (term: string, canonical: string) => { const n = tokens(term); if (n.length >= 4 && !GENERIC.has(n)) if (!locs.has(n)) locs.set(n, canonical); };
   for (const d of dests) {

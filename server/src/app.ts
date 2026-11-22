@@ -18,6 +18,7 @@ import { tripsRouter } from './routes/trips.js';
 import { registrationsRouter } from './routes/registrations.js';
 import { searchRouter } from './routes/search.js';
 import { experiencesRouter } from './routes/experiences.js';
+import { agentRouter } from './routes/agent.js';
 import { adminRouter, costsRouter } from './routes/admin.js';
 import { completePastTrips, sendTripReminders } from './services/notifications/reminders.js';
 
@@ -63,6 +64,7 @@ export function createApp() {
   api.use(loadUser);
   api.use('/auth', authRouter);
   api.use('/search', searchRouter);
+  api.use('/agent', agentRouter);
   api.use('/trips', tripsRouter);
   api.use('/experiences', experiencesRouter);
   api.use('/costs', costsRouter);

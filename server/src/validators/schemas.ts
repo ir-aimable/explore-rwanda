@@ -113,3 +113,42 @@ export const assistantSchema = z.object({
     pending: z.union([z.object({ kind: z.literal('place_role'), place: z.string().trim().min(1).max(100) }), z.object({ kind: z.literal('origin') }), z.object({ kind: z.literal('route_origin'), to: z.string().trim().min(1).max(100) })]).optional(),
   }).partial().optional(),
 });
+
+// ---- Travel agent
+const val = <T extends z.ZodTypeAny>(t: T) => z.object({ value: t, source: z.enum(['explicit', 'inferred', 'default', 'context']) });
+const dateRangeSchema = z.object({ dateFrom: date, dateTo: date, weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+  label: z.string().max(60), labelKey: z.string().max(40), exact: z.boolean().optional() });
+const place = z.string().trim().max(100);
+export const travelContextSchema = z.object({
+  origin: val(place).optional(), destination: val(place).optional(), radius_km: val(z.number().min(1).max(500)).optional(),
+  activity: val(z.string().max(40)).optional(), budget: val(z.number().min(0).max(100_000_000)).optional(), currency: z.literal('RWF').default('RWF'),
+  budget_interpretation: val(z.enum(['total', 'activity'])), budget_scope: val(z.enum(['per_person', 'group'])),
+  date: val(dateRangeSchema).optional(), date_flexible: z.boolean().optional(), transport: val(z.enum(['public', 'private', 'any'])),
+  duration_days: val(z.number().int().min(1).max(14)).optional(), group_size: val(z.number().int().min(1).max(10)).optional(),
+  experience: val(z.enum(['group', 'independent', 'any'])),
+  preferences: z.object({ easy: z.boolean().optional(), challenging: z.boolean().optional(), low_cost: z.boolean().optional(), free_only: z.boolean().optional() }).default({}),
+  status: z.enum(['discovering', 'comparing', 'planning', 'ready_to_register']).default('discovering'),
+  last_results: z.array(z.object({ id: z.string().max(120), kind: z.enum(['platform_trip', 'destination', 'external_place', 'group_proposal']), name: z.string().max(160),
+    trip_id: z.number().int().positive().optional(), lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(),
+    categories: z.array(z.string().max(30)).max(10).optional() })).max(12).optional(),
+  active_plan: z.object({ target_id: z.string().max(120), name: z.string().max(160) }).optional(),
+});
+const targetId = z.string().trim().min(3).max(120).regex(/^(kb|db|osm|web|gp|trip):[A-Za-z0-9:/_.-]+$/);
+export const agentSchema = z.object({
+  message: str(1, 500), lang: z.enum(['rw', 'en']).default('rw'),
+  context: z.object({ session: assistantSchema.shape.context, travel: travelContextSchema.optional() }).optional(),
+  action: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('plan'), target_id: targetId }),
+    z.object({ type: z.literal('register_preview'), trip_id: z.number().int().positive() }),
+    z.object({ type: z.literal('interest'), target_id: targetId }),
+    z.object({ type: z.literal('compare'), target_ids: z.array(targetId).min(2).max(3) }),
+    z.object({ type: z.literal('reset') }),
+  ]).optional(),
+});
+export const groupInterestSchema = z.object({
+  destination: str(2, 160), activity: z.string().trim().max(40).optional(),
+  date_from: date.optional(), date_to: date.optional(), people: z.coerce.number().int().min(1).max(10).default(1),
+  note: z.string().trim().max(300).optional(),
+  /** The traveller ticked "I agree that organizers may see anonymous totals". */
+  consent: z.literal(true),
+});

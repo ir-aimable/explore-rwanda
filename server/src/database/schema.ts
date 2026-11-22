@@ -288,6 +288,22 @@ CREATE TABLE IF NOT EXISTS experience_recommendations (
   PRIMARY KEY (experience_id, organizer_id)
 );
 
+-- Travellers' interest in a proposed group experience (from the travel agent). Private: organizers and admins
+-- only ever see anonymous totals. Expressing interest never creates a trip or a registration.
+CREATE TABLE IF NOT EXISTS group_interests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  destination TEXT NOT NULL,
+  activity TEXT,
+  date_from TEXT,
+  date_to TEXT,
+  people INTEGER NOT NULL DEFAULT 1 CHECK (people BETWEEN 1 AND 10),
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','withdrawn')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_group_interest ON group_interests(user_id, destination, COALESCE(activity,''), COALESCE(date_from,'')) WHERE status = 'open';
+
 CREATE TABLE IF NOT EXISTS announcements (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title_rw TEXT NOT NULL,

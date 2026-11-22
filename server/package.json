@@ -10,11 +10,12 @@
     "db:init": "tsx src/database/init.ts",
     "db:seed": "tsx src/database/seed.ts",
     "db:reset": "tsx src/database/reset.ts",
-    "test": "tsx --test src/tests/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 src/tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "rura:build": "tsx scripts/build-rura-fares.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.12.0",
     "@libsql/hrana-client": "0.10.0",
     "@vercel/blob": "2.8.0",
     "bcryptjs": "^2.4.3",

@@ -987,3 +987,83 @@ html[data-theme=dark] .sg-label b { color: #6fd393; }
 html[data-theme=dark] .sb-ai { background: transparent; color: #e8f1ea; border-color: #e8f1ea; }
 html[data-theme=dark] .sb-ai:hover { background: #e8f1ea; color: #0b2014; }
 html[data-theme=dark] .searchbar { border-color: rgba(232,241,234,.35); }
+
+/* ---------- travel agent results (AgentBlocks.tsx) ---------- */
+.ag-section > .ag-card:first-of-type { margin-top: 8px; }
+details.ag-section > summary { cursor: pointer; margin-top: 14px; list-style-position: outside; }
+.ag-card { display: grid; grid-template-columns: 1fr; gap: 12px; padding: 12px; margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
+.ag-card .cover { aspect-ratio: 16/7; border-radius: 9px; }
+@media (min-width: 560px) { .ag-card:has(> .cover) { grid-template-columns: 120px minmax(0, 1fr); } .ag-card .cover { aspect-ratio: 4/3; } }
+.ag-card.kind-group_proposal { border-style: dashed; border-color: var(--gold-deep); }
+.ag-card.kind-external_place { border-left: 3px solid var(--orange); }
+.ag-card.kind-platform_trip { border-left: 3px solid var(--forest); }
+.ag-card-body { min-width: 0; }
+.ag-card h4 { margin: 2px 0 4px; font: 700 1rem var(--font-body); }
+.ag-kind { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-soft); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; font-size: .72rem; }
+.ag-card .pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.ag-reasons, .ag-warn, .ag-check { margin: 8px 0 0; padding-left: 0; list-style: none; display: grid; gap: 3px; }
+.ag-reasons li::before { content: '✓ '; color: var(--forest); font-weight: 700; }
+.ag-warn li { color: var(--ink-soft); } .ag-warn .ico { color: var(--orange); }
+.ag-check .ico { color: var(--forest); }
+.ag-card-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 10px; }
+.ag-card-actions a.small { display: inline-flex; align-items: center; gap: 4px; }
+.ag-budget { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--forest-tint); }
+.ag-budget > summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 10px; cursor: pointer; font-size: .88rem; }
+.ag-budget > summary .ico { color: var(--forest); }
+.ag-budget[open] > summary { border-bottom: 1px solid var(--line); }
+.ag-cost { width: 100%; border-collapse: collapse; }
+.ag-cost td { padding: 7px 10px; vertical-align: top; border-top: 1px solid var(--line); }
+.ag-cost tr:first-child td { border-top: 0; }
+.ag-cost .num { text-align: right; white-space: nowrap; }
+.ag-cost tr.unknown td:first-child > div:first-child { color: var(--orange); }
+.ag-cost tr.total td { background: var(--paper); }
+.ag-budget > p { padding: 0 10px 8px; }
+.ag-weather { display: grid; gap: 8px; margin-top: 10px; }
+.ag-weather-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.ag-weather-item > .ico { color: var(--forest); margin-top: 2px; }
+.ag-advice { color: var(--orange); }
+.ag-itin { margin-top: 12px; padding: 14px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--paper); }
+.ag-itin-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.ag-itin-head h4 { margin: 2px 0; font: 700 1.05rem var(--font-body); }
+.ag-itin-head .pills { display: flex; flex-wrap: wrap; gap: 5px; align-content: flex-start; }
+.ag-day { margin-top: 12px; }
+.ag-day-title { color: var(--forest-deep); margin-bottom: 4px; }
+.ag-timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.ag-timeline li { display: grid; grid-template-columns: 44px 22px minmax(0, 1fr); gap: 8px; align-items: start; padding: 5px 0; position: relative; font-size: .9rem; }
+.ag-timeline li::before { content: ''; position: absolute; left: 62px; top: 24px; bottom: -6px; width: 2px; background: var(--line); }
+.ag-timeline li:last-child::before { display: none; }
+.ag-time { font-variant-numeric: tabular-nums; color: var(--ink-soft); font-size: .82rem; padding-top: 2px; }
+.ag-dot { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--forest-soft); color: var(--forest-deep); z-index: 1; }
+.ag-timeline li.k-activity .ag-dot { background: var(--forest); color: #fff; }
+.ag-timeline li.k-lodging .ag-dot, .ag-timeline li.k-meal .ag-dot { background: var(--gold-soft); color: var(--gold-deep); }
+.ag-map { width: 100%; height: 260px; border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+.ag-two { display: grid; gap: 12px; margin-top: 12px; }
+@media (min-width: 640px) { .ag-two { grid-template-columns: 1fr 1fr; } }
+.ag-compare { overflow-x: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.ag-compare table { border-collapse: collapse; min-width: 100%; }
+.ag-compare th, .ag-compare td { padding: 7px 10px; text-align: left; border-top: 1px solid var(--line); vertical-align: top; }
+.ag-compare thead th { border-top: 0; background: var(--forest-tint); }
+.ag-compare tbody th { color: var(--ink-soft); font-weight: 600; white-space: nowrap; }
+.ag-reg { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--paper); }
+.ag-reg h4 { margin: 0 0 4px; font: 700 1rem var(--font-body); }
+.ag-reg input[type=number] { min-height: 34px; padding: 4px 8px; border: 1px solid var(--line-strong); border-radius: 8px; font: inherit; background: var(--paper); color: var(--ink); }
+.ag-ok { display: flex; gap: 6px; align-items: center; color: var(--forest-deep); margin: 8px 0 0; }
+.ag-src { font-style: normal; opacity: .75; font-weight: 500; }
+.ag-sources { margin: 10px 0 0; }
+.ag-limits { margin-top: 12px; padding: 8px 10px; border-radius: 10px; background: var(--orange-soft); }
+.ag-limits summary { cursor: pointer; display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.ag-limits ul { margin: 6px 0 0; padding-left: 18px; }
+.ag-progress { display: flex; gap: 12px; align-items: flex-start; }
+.ag-progress ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; color: var(--ink-soft); }
+.ag-progress li.done { color: var(--forest-deep); } .ag-progress li.now { color: var(--ink); font-weight: 600; }
+.ag-progress li:not(.done):not(.now) { opacity: .55; }
+@media (prefers-reduced-motion: reduce) { .ag-progress li { transition: none; } }
+@media (max-width: 420px) { .ag-timeline li { grid-template-columns: 40px 22px minmax(0, 1fr); } .ag-timeline li::before { left: 58px; } .ag-budget > summary { font-size: .84rem; } }
+
+/* Explore Rwanda results first, outside options after */
+.ag-section-title { display: flex; align-items: center; gap: 6px; margin: 16px 0 0; }
+.ag-group-er .ag-section-title { color: var(--forest-deep); }
+.ag-group-er .ag-section-title .ico { color: var(--forest); }
+.ag-group-outside { margin-top: 18px; padding-top: 4px; border-top: 1px dashed var(--line-strong); }
+.ag-group-outside .ag-section-title .ico { color: var(--ink-soft); }
+.ag-card.is-outside { background: var(--mist); }

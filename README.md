@@ -74,6 +74,9 @@ Seeded demo trips are dated relative to the day you seed; re-seed (`db:reset`, `
 3. Over-budget trips appear only in a labelled "alternatives" list; other-date trips are never recommended, only counted in hints. If nothing matches, the answer explains why and offers destinations clearly labelled as *not organized trips*.
 4. `messages.ts` builds RW/EN wording from facts. Optional Ollama can reword the intro sentence; failures fall back silently.
 
+### Travel agent (discovery, planning, organization)
+The assistant now runs on `POST /api/agent/chat`. Besides published trips, it searches a destination guide, admin destinations, OpenStreetMap and (optionally) the web. It builds per-person and group budgets that keep unknown costs visible, proposes itineraries, compares places, previews registration, and records anonymous group interest. Full architecture, configuration, endpoints and limitations: `docs/TRAVEL_AGENT.md`.
+
 ## 8. Security measures
 bcrypt (cost 12) hashes; httpOnly SameSite cookie sessions re-validated against the DB on every request (deactivation/role change is immediate); role and ownership checks on the server; zod validation; parameterized SQL only; rate limits on login/registration/forms/AI; CORS limited to `CLIENT_ORIGIN`; helmet headers; uploads limited to 4 MB JPG/PNG/WebP with magic-byte verification and random filenames; no stack traces in errors; audit log of privileged actions; no public admin creation; registration always creates a traveler.
 

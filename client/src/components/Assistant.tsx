@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useI18n } from '../i18n';
-import { api } from '../services/api';
-import type { AssistantReply, DestInfo, PlaceInfo, Rec, RouteInfo, TripInfo } from '../types';
+import { api, ApiError } from '../services/api';
+import type { AgentReply, AssistantReply, ClientAction, DestInfo, PlaceInfo, Rec, RouteInfo, TripInfo } from '../types';
+import { AgentView, SearchProgress } from './AgentBlocks';
 import { Cover, destImage } from './Cover';
 import { Icon, Robot } from './Icon';
 import { Spinner, Stars, Status } from './ui';
 
-interface Turn { role: 'user' | 'bot'; text?: string; reply?: AssistantReply; error?: boolean }
+interface Turn { role: 'user' | 'bot'; text?: string; reply?: AgentReply; error?: boolean }
 
 const REC_PILL: Record<Rec['recommendationStatus'], string> = { recommended: '', recommended_unconfirmed: 'pill-orange', alternative_above_budget: 'pill-red', not_bookable: 'pill-grey' };
 
@@ -145,6 +146,27 @@ function TripInfoCard({ x }: { x: TripInfo }) {
   );
 }
 
+/** Answers from the original marketplace assistant (greetings, bus fares, where a place is, a trip's details). */
+function LegacyReply({ r, ask, busy, last }: { r: AssistantReply; ask: (q: string) => void; busy: boolean; last: boolean }) {
+  const { t } = useI18n();
+  return (<>
+                <p style={{ margin: 0 }}><strong>{r.message}</strong></p>
+                {r.understood.length > 0 && <div className="understood small" style={{ marginTop: 8 }}><span className="muted">{t('ai.understood')}:</span>{r.understood.map((u) => <span key={u} className="pill pill-grey">{u}</span>)}</div>}
+                {r.clarification && <div className="chips" style={{ marginTop: 8 }}>{r.clarification.options.map((o) => <button key={o} className="chip" disabled={busy || !last} onClick={() => ask(o)}>{o}</button>)}</div>}
+                {r.route && <RouteCard r={r.route} />}
+                {(r.dest_cards?.length ?? 0) > 0 && <div className="dest-info-list">{r.dest_cards!.map((d) => <DestInfoCard key={d.id} d={d} />)}</div>}
+                {r.trip_detail && <TripInfoCard x={r.trip_detail} />}
+                {!r.route && r.place && <PlaceLine p={r.place} />}
+                {r.trips.map((r) => <RecCard key={r.id} r={r} />)}
+                {(r.nearby?.length ?? 0) > 0 && <><p className="small" style={{ marginTop: 12, marginBottom: 0 }}><strong>{r.nearby_title}</strong></p>{r.nearby!.map((r) => <RecCard key={'n' + r.id} r={r} />)}</>}
+                {r.alternatives.length > 0 && <><p className="small" style={{ marginTop: 12, marginBottom: 0 }}><strong>{r.alternatives_title}</strong></p>{r.alternatives.map((r) => <RecCard key={'a' + r.id} r={r} />)}</>}
+                {(r.unavailable?.length ?? 0) > 0 && <><p className="small" style={{ marginTop: 12, marginBottom: 0 }}><strong>{r.unavailable_title}</strong></p>{r.unavailable!.map((r) => <RecCard key={'u' + r.id} r={r} />)}</>}
+                {r.hints.length > 0 && <ul className="small">{r.hints.map((h) => <li key={h}>{h}</li>)}</ul>}
+                {!r.clarification && r.suggestions && r.suggestions.length > 0 && <div className="chips" style={{ marginTop: 10 }}>{r.suggestions.map((o) => <button key={o} className="chip" disabled={busy || !last} onClick={() => ask(o)}>{o}</button>)}</div>}
+                {r.engine === 'rules+ollama' && <div className="small muted" style={{ marginTop: 6 }}>{t('ai.engine_ollama')}</div>}
+  </>);
+}
+
 function BotFace() { return <span className="bot-face"><Robot size={34} small /></span>; }
 
 export function Assistant({ initial, examples = true, compact, send }: { initial?: string; examples?: boolean; compact?: boolean; send?: { text: string; n: number } }) {
@@ -157,13 +179,15 @@ export function Assistant({ initial, examples = true, compact, send }: { initial
   const endRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
 
-  async function ask(q: string) {
+  async function ask(q: string, action?: ClientAction) {
     const msg = q.trim(); if (!msg || busy) return;
     setTurns((s) => [...s, { role: 'user', text: msg }]); setText(''); setBusy(true);
     try {
-      const r = await api.post<AssistantReply>('/search/assistant', { message: msg, lang, context: ctx.current });
-      ctx.current = r.context; if (r.plan) setPlan(r.plan); setTurns((s) => [...s, { role: 'bot', reply: r }]);
-    } catch { setTurns((s) => [...s, { role: 'bot', text: t('err.generic'), error: true }]); }
+      const r = await api.post<AgentReply>('/agent/chat', { message: msg, lang, context: ctx.current, action });
+      ctx.current = r.context;
+      setPlan(r.agent.mode === 'passthrough' ? plan : r.agent.understood.filter((u) => u.source !== 'default').map((u) => `${u.label}: ${u.value}`));
+      setTurns((s) => [...s, { role: 'bot', reply: r }]);
+    } catch (e) { setTurns((s) => [...s, { role: 'bot', text: e instanceof ApiError && e.code === 'too_many_requests' ? t('err.too_many_requests') : e instanceof ApiError && e.code === 'network' ? t('err.network') : t('err.generic'), error: true }]); }
     setBusy(false);
   }
   useEffect(() => { if (initial && !started.current) { started.current = true; ask(initial); } /* eslint-disable-next-line */ }, [initial]);
@@ -199,25 +223,12 @@ export function Assistant({ initial, examples = true, compact, send }: { initial
           </div></div>
           {turns.map((m, i) => m.role === 'user' ? <div key={i} className="msg-row me"><div className="msg msg-user">{m.text}</div></div> : (
             <div key={i} className="msg-row"><BotFace /><div className="msg msg-bot">
-              {m.text && <p style={{ margin: 0 }}>{m.text}</p>}
-              {m.reply && (<>
-                <p style={{ margin: 0 }}><strong>{m.reply.message}</strong></p>
-                {m.reply.understood.length > 0 && <div className="understood small" style={{ marginTop: 8 }}><span className="muted">{t('ai.understood')}:</span>{m.reply.understood.map((u) => <span key={u} className="pill pill-grey">{u}</span>)}</div>}
-                {m.reply.clarification && <div className="chips" style={{ marginTop: 8 }}>{m.reply.clarification.options.map((o) => <button key={o} className="chip" disabled={busy || i !== turns.length - 1} onClick={() => ask(o)}>{o}</button>)}</div>}
-                {m.reply.route && <RouteCard r={m.reply.route} />}
-                {(m.reply.dest_cards?.length ?? 0) > 0 && <div className="dest-info-list">{m.reply.dest_cards!.map((d) => <DestInfoCard key={d.id} d={d} />)}</div>}
-                {m.reply.trip_detail && <TripInfoCard x={m.reply.trip_detail} />}
-                {!m.reply.route && m.reply.place && <PlaceLine p={m.reply.place} />}
-                {m.reply.trips.map((r) => <RecCard key={r.id} r={r} />)}
-                {(m.reply.nearby?.length ?? 0) > 0 && <><p className="small" style={{ marginTop: 12, marginBottom: 0 }}><strong>{m.reply.nearby_title}</strong></p>{m.reply.nearby!.map((r) => <RecCard key={'n' + r.id} r={r} />)}</>}
-                {m.reply.alternatives.length > 0 && <><p className="small" style={{ marginTop: 12, marginBottom: 0 }}><strong>{m.reply.alternatives_title}</strong></p>{m.reply.alternatives.map((r) => <RecCard key={'a' + r.id} r={r} />)}</>}
-                {(m.reply.unavailable?.length ?? 0) > 0 && <><p className="small" style={{ marginTop: 12, marginBottom: 0 }}><strong>{m.reply.unavailable_title}</strong></p>{m.reply.unavailable!.map((r) => <RecCard key={'u' + r.id} r={r} />)}</>}
-                {m.reply.hints.length > 0 && <ul className="small">{m.reply.hints.map((h) => <li key={h}>{h}</li>)}</ul>}
-                {!m.reply.clarification && m.reply.suggestions && m.reply.suggestions.length > 0 && <div className="chips" style={{ marginTop: 10 }}>{m.reply.suggestions.map((o) => <button key={o} className="chip" disabled={busy || i !== turns.length - 1} onClick={() => ask(o)}>{o}</button>)}</div>}
-                {m.reply.engine === 'rules+ollama' && <div className="small muted" style={{ marginTop: 6 }}>{t('ai.engine_ollama')}</div>}
-              </>)}
+              {m.text && <p style={{ margin: 0 }} role={m.error ? 'alert' : undefined}>{m.text}</p>}
+              {m.reply && (m.reply.agent.mode === 'passthrough' && m.reply.legacy
+                ? <LegacyReply r={m.reply.legacy} ask={(q) => ask(q)} busy={busy} last={i === turns.length - 1} />
+                : <AgentView a={m.reply.agent} onAct={(q, a) => ask(q, a)} busy={busy} last={i === turns.length - 1} />)}
             </div></div>))}
-          {busy && <div className="msg-row"><BotFace /><div className="msg msg-bot row"><Spinner /><span className="small muted">{t('ai.thinking')}</span></div></div>}
+          {busy && <div className="msg-row"><BotFace /><div className="msg msg-bot"><SearchProgress /></div></div>}
           <div ref={endRef} />
         </div>
         <form className="ask-bar" onSubmit={(e) => { e.preventDefault(); ask(text); }}>

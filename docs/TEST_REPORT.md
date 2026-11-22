@@ -1,8 +1,8 @@
 # Explore Rwanda - Automated Test Report
 
-Generated: 2026-11-17T20:02:20.747Z by `npm test` (server/src/tests). Results below are produced by the test run itself, not written by hand.
+Generated: 2026-11-22T17:44:50.565Z by `npm test` (server/src/tests). Results below are produced by the test run itself, not written by hand.
 
-**Total: 122 | Passed: 122 | Failed: 0**
+**Total: 123 | Passed: 123 | Failed: 0**
 
 | Test ID | Description | Expected result | Actual result | Pass/Fail | Notes |
 |---|---|---|---|---|---|
@@ -121,6 +121,7 @@ Generated: 2026-11-17T20:02:20.747Z by `npm test` (server/src/tests). Results be
 | NLP-03 | Date interpretation relative to a fixed Wednesday | weekend=Sat..Sun, next weekend, tomorrow, sunday, next week, ISO date | Matched expected result (all assertions passed) | PASS |  |
 | GEO-01 | Built-in map of Rwanda | Old names resolve; Musanze is closer to Bigogwe than Kigali; fares grow with distance; "I'm in X" / "ndi i X" set the starting location | Matched expected result (all assertions passed) | PASS |  |
 | NLP-04 | Month interpretation | "in december", "next month", "this month", "mu Kuboza", past month = next year, "may I" is not a month | Matched expected result (all assertions passed) | PASS |  |
+| NLP-05 | Destination and trip-detail questions | "any free destinations?", "tell me about Lake Kivu" (not the boat trip), "is Akagera free?", "what's included in the Lake Kivu boat trip?", follow-ups, trip searches unaffected | Matched expected result (all assertions passed) | PASS |  |
 | RESET-01 | Forgot password gives the same answer for known and unknown emails | HTTP 200 ok for both; token stored (hashed) only for the real account | Matched expected result (all assertions passed) | PASS |  |
 | RESET-02 | Valid reset token sets a new password and logs the user in | HTTP 200; new password works, old one fails | Matched expected result (all assertions passed) | PASS |  |
 | RESET-03 | Reset token cannot be reused, and expired or unknown tokens are rejected | HTTP 400 invalid_token | Matched expected result (all assertions passed) | PASS |  |

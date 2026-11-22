@@ -86,3 +86,46 @@ export interface Experience {
   /** Open trips for this activity at the destination. */
   open_trips: number;
 }
+
+// ---------------------------------------------------------------- travel agent (/api/agent/chat)
+export type SourceLabel = 'published_trip' | 'platform_record' | 'official' | 'external' | 'estimated' | 'ai_suggestion' | 'requires_confirmation';
+export interface Expense {
+  category: 'activity' | 'transport' | 'food' | 'accommodation' | 'entry_fee' | 'other'; label: string; amount: number | null; currency: 'RWF';
+  per: 'person' | 'group'; status: 'confirmed' | 'estimated' | 'unknown' | 'included' | 'not_applicable'; source: string; method: string; confidence: 'high' | 'medium' | 'low'; optional?: boolean;
+}
+export interface BudgetBreakdown {
+  people: number; days: number; expenses: Expense[]; per_person_known: number; group_known: number; unknown: string[]; complete: boolean; has_estimates: boolean;
+  budget?: { amount: number; scope: 'per_person' | 'group'; interpretation: 'total' | 'activity' }; verdict: 'within' | 'unconfirmed' | 'over' | 'no_budget'; remaining?: number; over_by?: number;
+}
+export interface PlacePoint { name: string; lat: number; lng: number; district?: string; province?: string }
+export interface AgentRecommendation {
+  id: string; kind: 'platform_trip' | 'destination' | 'external_place' | 'group_proposal'; title: string; subtitle?: string; description?: string;
+  place?: PlacePoint; distance_km?: number; from_origin_km?: number; travel_hours?: number; categories: string[]; labels: SourceLabel[];
+  sources: { name: string; url?: string; retrieved_at?: string; last_verified?: string | null; confidence: string; verification: string }[];
+  score: number; score_breakdown: Record<string, number>; reasons: string[]; warnings: string[];
+  badges: ('best_match' | 'most_affordable' | 'closest' | 'best_group' | 'best_independent' | 'best_alternative')[];
+  hard_status: string; source_group?: 'explore_rwanda' | 'outside'; budget?: BudgetBreakdown; trip?: Rec & { avg_rating?: number | null }; destination?: { external_refs: { name: string; url: string }[] }; link?: string; map_url?: string;
+}
+export interface WeatherInfo { place: string; date: string; available: boolean; reason?: string; source: string; retrieved_at?: string; temp_max?: number; temp_min?: number; rain_mm?: number; rain_probability?: number | null; wind_kmh?: number | null; advice?: string[] }
+export interface Itinerary {
+  id: string; type: 'independent' | 'platform_trip' | 'group_proposal'; status: 'proposed'; title: string; origin: string; destinations: string[]; date?: string; days: number; people: number;
+  transport_mode: string; schedule: { day: number; date?: string; items: { time?: string; title: string; detail?: string; kind: 'travel' | 'activity' | 'meal' | 'lodging' | 'free' | 'meeting'; duration_min?: number }[] }[];
+  budget: BudgetBreakdown; weather: WeatherInfo[]; map: { points: PlacePoint[]; directions_url?: string; embed_url?: string }; checklist: string[]; verify: string[]; labels: SourceLabel[]; target_id: string; trip_id?: number;
+}
+export type ClientAction = { type: 'plan'; target_id: string } | { type: 'register_preview'; trip_id: number } | { type: 'interest'; target_id: string } | { type: 'compare'; target_ids: string[] } | { type: 'reset' };
+export interface AgentAction { label: string; message: string; action?: ClientAction }
+export interface UnderstoodItem { key: string; label: string; value: string; source: 'explicit' | 'inferred' | 'default' | 'context' }
+export interface SourceReport { source: string; status: 'ok' | 'empty' | 'error' | 'skipped' | 'not_configured'; count?: number; note?: string }
+export interface RegistrationPreview {
+  trip_id: number; title: string; link: string; trip_date: string; start_time: string; price: number; remaining_spaces: number; capacity: number; is_open: boolean; status: string;
+  registration_deadline: string; organizer: string; organizer_verified: boolean; seats: number; requires_login: boolean; already_registered: boolean; blockers: string[]; retrieved_at: string;
+}
+export interface GroupProposal { target_id: string; title: string; destination: string; activity?: string; date_from?: string; date_to?: string; people?: number; note: string }
+export interface Comparison { columns: { id: string; name: string }[]; rows: { key: string; label: string; values: string[] }[] }
+export interface AgentResult {
+  mode: 'discovery' | 'passthrough' | 'itinerary' | 'registration' | 'comparison' | 'weather' | 'reset';
+  message: string; intents: string[]; understood: UnderstoodItem[]; recommendations: AgentRecommendation[]; alternatives: AgentRecommendation[]; further: AgentRecommendation[];
+  other_activities?: AgentRecommendation[]; itinerary?: Itinerary; comparison?: Comparison; weather?: WeatherInfo[]; registration?: RegistrationPreview; group_proposal?: GroupProposal;
+  limitations: string[]; sources_searched: SourceReport[]; actions: AgentAction[];
+}
+export interface AgentReply { version: 2; agent: AgentResult; legacy?: AssistantReply; context: unknown }
