@@ -6,19 +6,27 @@ const f = (n: number) => n.toLocaleString('en-US');
 type P = Record<string, any>;
 const S: Record<string, { en: (p: P) => string; rw: (p: P) => string }> = {
   updated: { en: (p) => `Updated: ${p.what}. Everything else stays the same.`, rw: (p) => `Nahinduye: ${p.what}. Ibindi byose ntibihindutse.` },
-  found: { en: (p) => `I found ${p.n} option${p.n === 1 ? '' : 's'} for you${p.what ? ` (${p.what})` : ''}.`, rw: (p) => `Nabonye amahitamo ${p.n}${p.what ? ` (${p.what})` : ''}.` },
+  shortlist: { en: (p) => `Here ${p.n === 1 ? 'is my top pick' : `are my top ${p.n} picks`}${p.what ? ` (${p.what})` : ''}.`,
+    rw: (p) => `Dore ${p.n === 1 ? 'ihitamo ryanjye rya mbere' : `amahitamo ${p.n} meza kurusha`}${p.what ? ` (${p.what})` : ''}.` },
+  pick_sources: { en: (p) => [p.er ? `${p.er} ${p.er === 1 ? 'is' : 'are'} on Explore Rwanda` : '', p.out ? `${p.out} ${p.out === 1 ? 'comes' : 'come'} from outside Explore Rwanda and ${p.out === 1 ? 'is' : 'are'} not verified by it` : ''].filter(Boolean).join('; ') + '.',
+    rw: (p) => [p.er ? `${p.er} biri kuri Explore Rwanda` : '', p.out ? `${p.out} bituruka hanze ya Explore Rwanda kandi ntibyemejwe na yo` : ''].filter(Boolean).join('; ') + '.' },
+  more: { en: (p) => `Here ${p.n === 1 ? 'is 1 more option' : `are ${p.n} more options`}${p.what ? ` (${p.what})` : ''}, without repeating the earlier ones.`,
+    rw: (p) => `Dore andi mahitamo ${p.n}${p.what ? ` (${p.what})` : ''}, adasubiramo ayo nakweretse.` },
+  more_none: { en: () => 'That’s everything that matches this search. Try another activity, place, date or budget.', rw: () => 'Ibyo ni byo byose bihuye n’ibyo washakaga. Gerageza ikindi gikorwa, ahandi, indi tariki cyangwa indi ngengo y’imari.' },
+  all_trips: { en: (p) => `Here ${p.n === 1 ? 'is the 1 published Explore Rwanda trip' : `are all ${p.n} published Explore Rwanda trips`} that match${p.n === 1 ? 'es' : ''}${p.what ? ` (${p.what})` : ''}.`,
+    rw: (p) => `Dore ingendo ${p.n} zose zatangajwe kuri Explore Rwanda zihuye n’ibyo ushaka${p.what ? ` (${p.what})` : ''}.` },
+  all_trips_none: { en: (p) => `No published Explore Rwanda trip matches this right now${p.what ? ` (${p.what})` : ''}. You can still go on your own.`, rw: (p) => `Nta rugendo rwatangajwe kuri Explore Rwanda ruhuye n’ibi ubu${p.what ? ` (${p.what})` : ''}. Ushobora kujyayo ku giti cyawe.` },
+  q_kind: { en: () => 'Which kind of experience interests you most?', rw: () => 'Ni ubuhe bwoko bw’ibyo wifuza gukora kurusha ibindi?' },
+  q_budget: { en: () => 'What budget per person should I plan with?', rw: () => 'Ni iyihe ngengo y’imari ku muntu nakoresha?' },
+  q_date: { en: () => 'When would you like to go?', rw: () => 'Ni ryari wifuza kugenda?' },
   found_none: { en: (p) => `I couldn't find ${p.what} in any of my sources.`, rw: (p) => `Sinabonye ${p.what} mu makuru mfite.` },
-  on_er: { en: (p) => `On Explore Rwanda (shown first): ${[p.trips ? `${p.trips} published trip${p.trips === 1 ? '' : 's'}` : '', p.dests ? `${p.dests} listed destination${p.dests === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ')}.`,
-    rw: (p) => `Kuri Explore Rwanda (byerekanwe mbere): ${[p.trips ? `ingendo ${p.trips} zatangajwe` : '', p.dests ? `ahantu ${p.dests} handitse` : ''].filter(Boolean).join(' na ')}.` },
   none_on_er: { en: () => 'Nothing on Explore Rwanda matches this right now: there is no published trip or listed destination for it.', rw: () => 'Nta kiri kuri Explore Rwanda gihuye n’ibi ubu: nta rugendo rwatangajwe cyangwa ahantu handitse.' },
-  outside_er: { en: (p) => `${p.n} other option${p.n === 1 ? '' : 's'} from outside Explore Rwanda follow${p.n === 1 ? 's' : ''}; ${p.n === 1 ? 'it is' : 'they are'} not verified by Explore Rwanda.`,
-    rw: (p) => `Hakurikiraho andi mahitamo ${p.n} ataturutse kuri Explore Rwanda; ntiyemejwe na Explore Rwanda.` },
   no_trips: { en: () => 'There is no published Explore Rwanda trip for this right now, but you can still go on your own.', rw: () => 'Nta rugendo rwateguwe kuri Explore Rwanda ruhari ubu, ariko ushobora kujyayo ku giti cyawe.' },
   trips_too: { en: (p) => `${p.n} published Explore Rwanda trip${p.n === 1 ? '' : 's'} also match${p.n === 1 ? 'es' : ''}.`, rw: (p) => `Hari n’ingendo ${p.n} zateguwe kuri Explore Rwanda zihuye n’ibyo ushaka.` },
   further: { en: (p) => `Nothing matching in that area. The nearest ${p.what} I know of ${p.n === 1 ? 'is' : 'are'} further away (distance shown).`, rw: (p) => `Nta na kimwe kiri muri ako gace. ${p.what} biri hafi nzi biri kure gato (intera yerekanwe).` },
   assumed_origin: { en: (p) => `I assumed you start from ${p.origin} by ${p.mode}; tell me if that’s wrong.`, rw: (p) => `Nafashe ko uzahagurukira i ${p.origin} ukoresheje ${p.mode}; mbwira niba atari byo.` },
-  budget_left: { en: (p) => `With RWF ${f(p.budget)}${p.scope === 'group' ? ' for the group' : ' per person'}, the first option leaves about RWF ${f(p.left)} after the known costs${p.unknown ? ` (still to confirm: ${p.unknown})` : ''}.`,
-    rw: (p) => `Ufite RWF ${f(p.budget)}${p.scope === 'group' ? ' ku itsinda' : ' ku muntu'}, ihitamo rya mbere rigusigira nka RWF ${f(p.left)} nyuma y’ibiciro bizwi${p.unknown ? ` (bitaremezwa: ${p.unknown})` : ''}.` },
+  budget_left: { en: (p) => `With RWF ${f(p.budget)}${p.scope === 'group' ? ' for the group' : ' per person'}, my top pick leaves about RWF ${f(p.left)} after the known costs${p.unknown ? ` (still to confirm: ${p.unknown})` : ''}.`,
+    rw: (p) => `Ufite RWF ${f(p.budget)}${p.scope === 'group' ? ' ku itsinda' : ' ku muntu'}, ihitamo ryanjye rya mbere rigusigira nka RWF ${f(p.left)} nyuma y’ibiciro bizwi${p.unknown ? ` (bitaremezwa: ${p.unknown})` : ''}.` },
   over_all: { en: (p) => `Everything I found costs more than RWF ${f(p.budget)} once transport is counted. The closest options are listed separately, with how much they go over.`,
     rw: (p) => `Ibyo nabonye byose birengeje RWF ${f(p.budget)} iyo ubariyemo transport. Ibyegereye biri ukwabyo, hamwe n’amafaranga birenzeho.` },
   plan_ready: { en: (p) => `Here is a proposed ${p.days > 1 ? `${p.days}-day ` : ''}plan for ${p.name}${p.people > 1 ? ` for ${p.people} people` : ''}. It is a suggestion, not a booking.`,
@@ -47,7 +55,11 @@ const ACT: Record<string, [string, string]> = {
   wildlife: ['wildlife experiences', 'ahantu ho kureba inyamaswa'], culture: ['cultural places', 'ahantu h’umuco'], swimming: ['swimming spots', 'ahantu ho koga'],
   boating: ['boating options', 'ahantu ho kugenda mu bwato'], cycling: ['cycling routes', 'inzira z’amagare'],
 };
-export function activityPhrase(lang: Lang, slug?: string, place?: string) {
+export function activityPhrase(lang: Lang, slug?: string, place?: string, at = false) {
+  if (place && at) {
+    const what = slug ? (ACT[slug]?.[lang === 'rw' ? 1 : 0] ?? slug) : lang === 'rw' ? 'ibyo wakora' : 'ways to experience it';
+    return lang === 'rw' ? `${what} i ${place}` : `${place}: ${what}`;
+  }
   const a = slug ? (ACT[slug]?.[lang === 'rw' ? 1 : 0] ?? slug) : lang === 'rw' ? 'ahantu ho gusura' : 'places to visit';
   return place ? (lang === 'rw' ? `${a} hafi ya ${place}` : `${a} near ${place}`) : a;
 }

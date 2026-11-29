@@ -185,7 +185,7 @@ export function Assistant({ initial, examples = true, compact, send }: { initial
     try {
       const r = await api.post<AgentReply>('/agent/chat', { message: msg, lang, context: ctx.current, action });
       ctx.current = r.context;
-      setPlan(r.agent.mode === 'passthrough' ? plan : r.agent.understood.filter((u) => u.source !== 'default').map((u) => `${u.label}: ${u.value}`));
+      setPlan(r.agent.mode === 'passthrough' || r.agent.mode === 'info' ? plan : r.agent.understood.filter((u) => u.source !== 'default').map((u) => `${u.label}: ${u.value}`));
       setTurns((s) => [...s, { role: 'bot', reply: r }]);
     } catch (e) { setTurns((s) => [...s, { role: 'bot', text: e instanceof ApiError && e.code === 'too_many_requests' ? t('err.too_many_requests') : e instanceof ApiError && e.code === 'network' ? t('err.network') : t('err.generic'), error: true }]); }
     setBusy(false);

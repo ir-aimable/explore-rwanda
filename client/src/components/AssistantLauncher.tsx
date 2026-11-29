@@ -12,7 +12,7 @@ const ASK_EVENT = 'er:ask-assistant';
 export function askAssistant(question?: string) { window.dispatchEvent(new CustomEvent(ASK_EVENT, { detail: question?.trim() || '' })); }
 
 /**
- * Floating "Ask Explore Rwanda Assistant" button, bottom-right on every page except the admin dashboard
+ * Floating "Ask Explore Rwanda AI" button, bottom-right on every page except the admin dashboard
  * (and /planner, which already shows the full assistant). The chat stays mounted once opened, so closing
  * and reopening it keeps the conversation.
  */

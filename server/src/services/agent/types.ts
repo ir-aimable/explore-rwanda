@@ -100,6 +100,7 @@ export interface BudgetBreakdown {
 // ---------------------------------------------------------------- recommendations
 export type RecKind = 'platform_trip' | 'destination' | 'external_place' | 'group_proposal';
 export type Badge = 'best_match' | 'most_affordable' | 'closest' | 'best_group' | 'best_independent' | 'best_alternative';
+export type ShortlistRole = 'best_overall' | 'best_value' | 'alternative' | 'also_good' | 'extra';
 export type HardStatus = 'ok' | 'over_budget' | 'outside_area' | 'infeasible_duration' | 'not_bookable';
 
 export interface Recommendation {
@@ -120,6 +121,8 @@ export interface Recommendation {
   reasons: string[];
   warnings: string[];
   badges: Badge[];
+  /** Why this option is on the shortlist (only set on the presented shortlist). */
+  role?: ShortlistRole;
   hard_status: HardStatus;
   /** Shown first: published on / listed by Explore Rwanda. 'outside': guide, maps, web or a group idea. */
   source_group?: 'explore_rwanda' | 'outside';
@@ -173,6 +176,8 @@ export interface TravelContext {
   origin?: Val<string>;
   destination?: Val<string>;
   radius_km?: Val<number>;
+  /** 'at': the named place itself; 'near': its surroundings (only when the traveller asked for them). */
+  place_scope?: Val<'at' | 'near'>;
   activity?: Val<string>;
   budget?: Val<number>;
   currency: 'RWF';
@@ -190,6 +195,10 @@ export interface TravelContext {
   last_results?: ResultSnapshot[];
   /** The itinerary being edited (regenerated when the constraints change). */
   active_plan?: { target_id: string; name: string };
+  /** Every option already presented in this search, so "show more" never repeats them. */
+  shown_ids?: string[];
+  /** The request text of the current search, reused by "show more". */
+  last_query?: string;
 }
 
 // ---------------------------------------------------------------- intents
@@ -199,7 +208,7 @@ export interface ResultSnapshot { id: string; kind: RecKind; name: string; trip_
 export type AgentIntent =
   | 'destination_discovery' | 'activity_discovery' | 'budget_discovery' | 'trip_search' | 'trip_planning'
   | 'group_discovery' | 'custom_organization' | 'destination_info' | 'destination_comparison' | 'logistics'
-  | 'weather' | 'registration' | 'plan_modification' | 'general';
+  | 'weather' | 'registration' | 'plan_modification' | 'information' | 'general';
 
 export interface UnderstoodItem { key: string; label: string; value: string; source: ValueSource }
 
@@ -236,7 +245,7 @@ export interface Comparison {
   rows: { key: string; label: string; values: string[] }[];
 }
 
-export type AgentMode = 'discovery' | 'passthrough' | 'itinerary' | 'registration' | 'comparison' | 'weather' | 'reset';
+export type AgentMode = 'discovery' | 'info' | 'passthrough' | 'itinerary' | 'registration' | 'comparison' | 'weather' | 'reset';
 export interface AgentResult {
   mode: AgentMode;
   message: string;
@@ -254,5 +263,13 @@ export interface AgentResult {
   limitations: string[];
   sources_searched: SourceReport[];
   actions: AgentAction[];
+  /** 'shortlist' (default top picks), 'more' (next picks of the same search), 'expanded' (all matching published trips). */
+  presentation?: 'shortlist' | 'more' | 'expanded';
+  /** Eligible matches not shown yet (reachable with "show more"). */
+  remaining?: number;
+  /** An informational answer written by Explore Rwanda AI (mode 'info'): how it is backed, and the pages it used. */
+  answer?: { basis: 'web' | 'general_knowledge' | 'record'; sources: { title: string; url: string; page_age?: string | null }[]; retrieved_at: string };
+  /** At most one refinement question; its answers are in `actions`. */
+  follow_up_question?: string;
   clarification?: { question: string; options: string[] };
 }

@@ -72,7 +72,7 @@ export function RecommendationCard({ r, onAct, busy }: { r: AgentRecommendation;
           <SourceLabels labels={r.labels} />
         </div>
         {r.description && !trip && <p className="small" style={{ margin: '6px 0 0' }}>{r.description}</p>}
-        {r.reasons.length > 0 && <ul className="ag-reasons small">{r.reasons.slice(0, 4).map((x, i) => <li key={i}>{x}</li>)}</ul>}
+        {r.reasons.length > 0 && <ul className="ag-reasons small">{r.reasons.slice(0, r.role ? 3 : 4).map((x, i) => <li key={i}>{x}</li>)}</ul>}
         {r.warnings.length > 0 && <ul className="ag-warn small">{r.warnings.slice(0, 3).map((x, i) => <li key={i}><Icon name="flag" size={12} /> {x}</li>)}</ul>}
         {r.budget && <BudgetDetails b={r.budget} />}
         <div className="ag-card-actions">
@@ -255,28 +255,69 @@ function Section({ title, note, tone, children, collapsed }: { title: string; no
       </section>;
 }
 
-/** The whole structured answer, in the order: what I understood → results → published trips → limits → next steps. */
+/** An informational answer: plain text, labelled as AI-generated, with the web pages it relied on (if any). */
+function InfoAnswer({ a }: { a: AgentResult }) {
+  const { t } = useI18n();
+  const ans = a.answer;
+  return (
+    <div className="ag-info">
+      {a.message.split(/\n{2,}/).map((para, i) => <p key={i} className="ag-info-text">{para}</p>)}
+      {a.limitations.length > 0 && <p className="small muted ag-info-note">{a.limitations.join(' ')}</p>}
+      {ans && <div className="pills"><span className={`pill ${ans.basis === 'record' ? 'pill-grey' : 'pill-gold'}`}>{t(ans.basis === 'web' ? 'ag.info.web' : ans.basis === 'record' ? 'ag.info.record' : 'ag.info.general')}</span></div>}
+      {ans && ans.sources.length > 0 && <p className="small muted ag-info-sources">{t('ag.info.sources')}: {ans.sources.map((s, i) => <span key={s.url}>{i ? ' · ' : ''}
+        <a href={s.url} target="_blank" rel="noreferrer nofollow">{s.title}</a>{s.page_age ? ` (${s.page_age})` : ''}</span>)}</p>}
+    </div>
+  );
+}
+
+/** A short, numbered list of picks, each with why it is on the list (best overall, best value, …). */
+function Shortlist({ title, recs, onAct, busy }: { title: string; recs: AgentRecommendation[]; onAct: Act; busy: boolean }) {
+  const { t, tx } = useI18n();
+  return (
+    <section className="ag-section ag-shortlist" aria-label={title}>
+      <p className="small ag-section-title"><Icon name="star" size={15} /><strong>{title}</strong></p>
+      <ol className="ag-picks">
+        {recs.map((r) => (
+          <li key={r.id}>
+            {r.role && <p className="ag-pick-role small">{tx('ag.role.' + r.role, r.role)}</p>}
+            <RecommendationCard r={r} onAct={onAct} busy={busy} />
+          </li>))}
+      </ol>
+      <p className="small muted ag-shortlist-note">{t('ag.shortlist_note')}</p>
+    </section>
+  );
+}
+
+/** The whole structured answer: acknowledgment → travel context → best picks (with budget and source on each card)
+ *  → one follow-up question or action. Older answers without a presentation mode keep the grouped layout. */
 export function AgentView({ a, onAct, busy, last }: { a: AgentResult; onAct: Act; busy: boolean; last: boolean }) {
   const { t } = useI18n();
   const onER = a.recommendations.filter((r) => r.source_group !== 'outside');
   const outside = a.recommendations.filter((r) => r.source_group === 'outside');
+  const card = (r: AgentRecommendation) => <RecommendationCard key={r.id} r={r} onAct={onAct} busy={busy} />;
   return (
     <>
-      <p style={{ margin: 0 }}><strong>{a.message}</strong></p>
+      {a.mode === 'info' ? <InfoAnswer a={a} /> : <p style={{ margin: 0 }}><strong>{a.message}</strong></p>}
       <UnderstoodPanel items={a.understood} />
       {a.itinerary && <ItineraryView it={a.itinerary} onAct={onAct} busy={busy} />}
       {a.registration && <RegistrationCard reg={a.registration} />}
       {a.group_proposal && <GroupInterestCard gp={a.group_proposal} />}
       {a.comparison && <ComparisonTable c={a.comparison} />}
       {!a.itinerary && a.weather && a.weather.length > 0 && <WeatherList items={a.weather} />}
-      {onER.length > 0 && <Section title={t('ag.sec.on_er')} tone="er">{onER.map((r) => <RecommendationCard key={r.id} r={r} onAct={onAct} busy={busy} />)}</Section>}
-      {outside.length > 0 && <Section title={t('ag.sec.outside_er')} note={t('ag.outside_er_note')} tone="outside">{outside.map((r) => <RecommendationCard key={r.id} r={r} onAct={onAct} busy={busy} />)}</Section>}
-      {a.further.length > 0 && <Section title={t('ag.sec.further')}>{a.further.map((r) => <RecommendationCard key={r.id} r={r} onAct={onAct} busy={busy} />)}</Section>}
+      {a.recommendations.length > 0 && (a.presentation === 'expanded'
+        ? <Section title={t('ag.sec.all_trips', { n: a.recommendations.length })} tone="er">{a.recommendations.map(card)}</Section>
+        : a.presentation ? <Shortlist title={t(a.presentation === 'more' ? 'ag.sec.more' : 'ag.sec.top')} recs={a.recommendations} onAct={onAct} busy={busy} />
+        : <>
+            {onER.length > 0 && <Section title={t('ag.sec.on_er')} tone="er">{onER.map(card)}</Section>}
+            {outside.length > 0 && <Section title={t('ag.sec.outside_er')} note={t('ag.outside_er_note')} tone="outside">{outside.map(card)}</Section>}
+          </>)}
+      {a.further.length > 0 && <Section title={t('ag.sec.further')}>{a.further.map(card)}</Section>}
       {a.alternatives.length > 0 && <Section title={t('ag.sec.alternatives')} collapsed={a.recommendations.length > 0}>{a.alternatives.map((r) => <RecommendationCard key={'a' + r.id} r={r} onAct={onAct} busy={busy} />)}</Section>}
       {a.other_activities && a.other_activities.length > 0 && <Section title={t('ag.sec.other_activities')} collapsed>{a.other_activities.map((r) => <RecommendationCard key={'o' + r.id} r={r} onAct={onAct} busy={busy} />)}</Section>}
-      {a.limitations.length > 0 && <details className="ag-limits small" open={a.recommendations.length === 0}><summary><Icon name="help" size={14} /> {t('ag.limits')} ({a.limitations.length})</summary><ul>{a.limitations.map((l) => <li key={l}>{l}</li>)}</ul></details>}
+      {a.mode !== 'info' && a.limitations.length > 0 && <details className="ag-limits small" open={a.recommendations.length === 0}><summary><Icon name="help" size={14} /> {t('ag.limits')} ({a.limitations.length})</summary><ul>{a.limitations.map((l) => <li key={l}>{l}</li>)}</ul></details>}
       <SourcesLine items={a.sources_searched} />
-      {a.actions.length > 0 && <div className="chips" style={{ marginTop: 10 }}>{a.actions.map((x: AgentAction) => <button key={x.label} className="chip" disabled={busy || !last} onClick={() => onAct(x.message, x.action)}>{x.label}</button>)}</div>}
+      {a.follow_up_question && <p className="ag-followup"><strong>{a.follow_up_question}</strong></p>}
+      {a.actions.length > 0 && <div className="chips" style={{ marginTop: a.follow_up_question ? 6 : 10 }}>{a.actions.map((x: AgentAction) => <button key={x.label} className="chip" disabled={busy || !last} onClick={() => onAct(x.message, x.action)}>{x.label}</button>)}</div>}
     </>
   );
 }

@@ -108,7 +108,8 @@ export function extractBudget(text: string): number | undefined {
   // number BEFORE currency: 10,000 rwf / 10000 amafaranga
   if ((m = t.match(/(\d+(?:[ ,.]\d{3})*(?:\.\d+)?)\s*(?:rwf|frw|rfw|rf\b|amafaranga|amafr|francs?)/))) return parse(m[1]);
   // "under 10,000" / "budget of 15000" / "below 20 000"
-  if ((m = t.match(/(?:under|below|less than|within|budget(?: of| is)?|max(?:imum)?|up to|hasi ya|atarenze|ntarenze)\s*(\d+(?:[ ,.]\d{3})*)/))) return parse(m[1]);
+  // (not a distance, duration or head count: "within 10 km", "under 2 hours", "up to 5 people")
+  if ((m = t.match(/(?:under|below|less than|within|budget(?: of| is)?|max(?:imum)?|up to|hasi ya|atarenze|ntarenze)\s*(\d+(?:[ ,.]\d{3})*)(?!\d|[ ,.]\d|\s*(?:km|kms|kilomet|metres|meters|m\b|minutes?|mins?|hours?|hrs?|h\b|days?|nights?|people|persons|pax|iminota|amasaha|iminsi|abantu))/))) return parse(m[1]);
   // "I have 10,000" / "mfite 10000"
   if ((m = t.match(/(?:i have|have|mfite|ngafite)\s*(\d{1,3}(?:[ ,.]\d{3})+|\d{4,})/))) return parse(m[1]);
   // bare large number with thousands separator (e.g. 15,000)

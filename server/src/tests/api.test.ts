@@ -587,11 +587,11 @@ test('AI assistant and intelligent search', async () => {
   });
   await T('AI-18', 'Small talk gets a friendly reply that steers back to trip planning, with live suggestions', '"How are you?" -> "I am fine"; thanks/bye/who handled; suggestion chips return real trips', async () => {
     const j = await ask('How are you?');
-    assert.equal(j.intent.action, 'small_talk'); assert.match(j.message, /I am fine/); assert.match(j.message, /How can Explore Rwanda help you with your trip\?/);
+    assert.equal(j.intent.action, 'small_talk'); assert.match(j.message, /I am fine/); assert.match(j.message, /What would you like to explore in Rwanda\?/);
     assert.equal(j.trips.length, 0); assert.ok(j.suggestions.length >= 2);
     for (const chip of j.suggestions) assert.ok((await ask(chip)).trips.length > 0, `chip "${chip}" returns trips`);
     assert.match((await ask('thanks!')).message, /welcome/i);
-    assert.match((await ask('who are you?')).message, /Explore Rwanda Assistant/);
+    assert.match((await ask('who are you?')).message, /Explore Rwanda AI/);
     const bye = await ask('bye, see you'); assert.match(bye.message, /Goodbye/); assert.equal(bye.suggestions.length, 0);
     assert.match((await ask('Amakuru?', undefined, 'rw')).message, /Ndaho neza/);
     const mixed = await ask('Hi! hiking this saturday'); assert.match(mixed.message, /^Hello!/); assert.ok(mixed.trips.length > 0);

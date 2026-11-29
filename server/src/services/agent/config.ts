@@ -34,6 +34,8 @@ export function agentConfig() {
     defaultBudgetScope: (process.env.AGENT_DEFAULT_BUDGET_SCOPE === 'group' ? 'group' : 'per_person') as 'per_person' | 'group',
     /** Search radius around a named place ("near Musanze"). */
     nearRadiusKm: num(process.env.AGENT_NEAR_RADIUS_KM, 45),
+    /** Search radius around a named site when the traveller asks for its surroundings ("near Nyandungu"). */
+    siteNearRadiusKm: num(process.env.AGENT_SITE_NEAR_RADIUS_KM, 15),
     /** Average door-to-door road speed for public transport in Rwanda (estimate, includes stops). */
     publicTransportKmh: num(process.env.AGENT_PUBLIC_TRANSPORT_KMH, 35),
     privateTransportKmh: num(process.env.AGENT_PRIVATE_TRANSPORT_KMH, 45),
@@ -55,6 +57,11 @@ export function agentConfig() {
     webSearchEnabled: (process.env.AGENT_WEB_SEARCH || 'auto') !== 'off' && !!process.env.ANTHROPIC_API_KEY,
     webSearchModel: process.env.AGENT_WEB_SEARCH_MODEL || 'claude-opus-5-5',
     webSearchTimeoutMs: num(process.env.AGENT_WEB_SEARCH_TIMEOUT_MS, 15000),
+    /** Informational answers written by Claude with the Explore Rwanda AI master prompt (services/ai/persona.ts).
+     *  Needs ANTHROPIC_API_KEY; AGENT_GENERAL_ANSWERS=off keeps every reply rule-based. */
+    generalAnswersEnabled: (process.env.AGENT_GENERAL_ANSWERS || 'auto') !== 'off' && !!process.env.ANTHROPIC_API_KEY,
+    generalAnswerModel: process.env.AGENT_GENERAL_ANSWER_MODEL || 'claude-opus-5-5',
+    generalAnswerTimeoutMs: num(process.env.AGENT_GENERAL_ANSWER_TIMEOUT_MS, 25000),
     /** How long external results are reused (destinations change slowly; weather has its own 3 h cache). */
     externalCacheMs: num(process.env.AGENT_EXTERNAL_CACHE_HOURS, 24) * 3600_000,
   };

@@ -28,10 +28,12 @@ client  Assistant.tsx ──► POST /api/agent/chat ──► orchestrator.ts
                                                  ├─ D travel.ts      RURA fares, distance/time, weather, geocoding, maps
                                                  ├─ budget.ts        expense lines, per person + group, verdict
                                                  ├─ ranking.ts       stage 1 hard constraints, stage 2 weighted score
+                                                 ├─ shortlist.ts     what is presented: top picks, roles, variety
+                                                 ├─ generalAnswer.ts informational answers (Claude + master prompt)
                                                  └─ E itinerary.ts   independent / published-trip / group proposal
 ```
 
-**Orchestration.** The agent reads the request, updates the context, then searches the marketplace and the internal destinations. It calls external providers only when fewer than three internal places match, or when events are asked for. Then it builds budgets, applies the hard constraints and ranks the rest. For each result it also fetches the weather (when a date is set) and, if asked, builds an itinerary.
+**Orchestration.** The agent reads the request, updates the context, then searches the marketplace and the internal destinations. It calls external providers only when fewer than three internal places match, or when events are asked for. Then it builds budgets, applies the hard constraints and ranks the rest. When the day is known (a trip's date, or a request for a specific day), it fetches the weather for the leading candidates: heavy rain lowers outdoor options and adds a warning. If asked, it builds an itinerary.
 
 **Hard constraints are never overridden by score.** An option that fails one goes to a labelled list instead of the main results:
 - Over budget → "Close, but outside your limits" (shows the amount over).
@@ -45,7 +47,35 @@ client  Assistant.tsx ──► POST /api/agent/chat ──► orchestrator.ts
 1. **On Explore Rwanda:** published trips and destinations listed by Explore Rwanda admins.
 2. **Other options outside Explore Rwanda:** the destination guide, OpenStreetMap, web search and group ideas. Every card in this group is tagged "Outside Explore Rwanda".
 
-Each group is ranked by score; the score does not move an option from one group to the other. The same order applies to the "further away" and "alternatives" lists. Hard constraints still apply to both groups.
+Each group is ranked by score; the score does not move an option from one group to the other.
+
+**Explore Rwanda AI: identity and master prompt** (`services/ai/persona.ts`). The assistant is *Explore Rwanda AI*. Its master prompt (identity, knowledge reliability, personality, response depth, feasibility, honesty) is stored verbatim as `MASTER_PROMPT` and is the system prompt of every language-model call made for the traveller: informational answers (Claude) and the optional local Ollama replies. The rule-based engine follows the same principles in code (shortlists, honest cost labels, one follow-up question, plain wording without generic chatbot phrases). The web-search *research* call in `external.ts` keeps its own narrow extraction prompt: it returns data, not a reply.
+
+**Operating rule: mentioning a place does not authorize a location-based search.** Every message is first classified (`intent.ts` → `request_kind`):
+
+| Request | Kind | Response |
+|---|---|---|
+| "When is the best time to visit Nyandungu?" / "What is Nyandungu?" | informational | Answer (seasonality / explanation) |
+| "Is Nyandungu worth visiting?" | evaluation | Advantages and limitations |
+| "How can I visit Nyandungu?" | logistics | How to get there; asks the starting point |
+| "I want to visit Nyandungu." | discovery | Options **at** the place (no area search) |
+| "Plan a trip to Nyandungu." | planning | Itinerary |
+| "Are there trips to Nyandungu?" | marketplace | Published trips only |
+| "What can I do near Nyandungu?" | nearby | Search around it (15 km around a site, 45 km around a town) |
+| "Find places within 10 km of Nyandungu." | geospatial | Search within the stated radius |
+
+**Destination Question Mode** (informational, evaluation, logistics; `destinationAnswer.ts`): answer directly; use the place's record and general knowledge, or verified sources through the model; give relevant advice; never search published trips or nearby places; never assume transport, dates, budget or group size; offer discovery or planning only as a follow-up. With a model, the place's record is passed to it as trusted structured information. Without one, the answer is built from the record and general seasonal guidance (labelled as such), and a question the records do not cover gets an honest "I can't answer that reliably right now", never a search. The search area chip appears only when the traveller asked for an area.
+
+**Response depth.** Informational requests (`intent.ts` → `informational`: "best time to see gorillas?", "what should I pack for Nyungwe?") get a direct answer instead of trip cards. They are written by Claude (`generalAnswer.ts`, `AGENT_GENERAL_ANSWER_MODEL`, low effort, web search with up to 2 searches, refusal fallbacks on) and shown as mode `info`, labelled *AI-generated · checked with web search* or *· general knowledge*, with only the pages the search really returned as sources. Replies grounded in the app's own data (a destination's record, a trip's details, bus fares, where a place is) and greetings stay rule-based. Messages the rules do not understand also go to Claude. Without `ANTHROPIC_API_KEY` (or with `AGENT_GENERAL_ANSWERS=off`), or on any failure, the rule-based reply is used.
+
+**Presentation: a shortlist, not the whole inventory** (`shortlist.ts`). The agent searches everything, but shows:
+- **3 picks** by default, **4** only for a broad request (no activity, no place) when the fourth adds an activity not covered yet, and **fewer** when fewer fit. A candidate scoring well below the best one never fills a slot.
+- Each pick has a role: *Best overall match*, *Best value* (clearly cheaper known cost), *A different experience* (another activity, or organized vs on your own), *Also a good fit*, *Something different* (the optional 4th).
+- No near-identical picks: for a broad request, at most one pick per place; when the traveller named a place, an organized trip and an independent visit there can both appear.
+- **"Show more options"** continues the same search with the same constraints and never repeats what was shown (`shown_ids`, `last_query` in the travel context). **"Show all matching published trips"** (or "open trips on Explore Rwanda") returns every matching bookable trip as an expanded list.
+- **One follow-up question** at most, only about something not yet known (kind of experience → budget → date), with its answers as chips, plus contextual actions (show more, all matching trips, cheaper alternatives, independent travel).
+- **Weather cards** only for presented options, for their own place and date, and only when the forecast changes the advice (or the traveller asked about the weather).
+- "Further away" options appear only when nothing in the area fits; over-budget alternatives stay collapsed. The same order applies to the "further away" and "alternatives" lists. Hard constraints still apply to both groups.
 
 **Budget rules.**
 - Unknown costs are shown as unknown, never as 0.

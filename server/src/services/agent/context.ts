@@ -8,6 +8,7 @@
 import type { Intent } from '../ai/nlp.js';
 import type { Turn } from '../ai/session.js';
 import { agentConfig } from './config.js';
+import { findPlace } from '../geo/rwanda.js';
 import type { AgentExtraction } from './intent.js';
 import type { TravelContext, Val, ValueSource } from './types.js';
 
@@ -61,8 +62,17 @@ export function buildContext(prev: TravelContext | undefined, parsed: Intent, tu
   else if (ctx.budget && (i.people ?? 1) > 1 && /\b(we|us|our)\b/i.test(parsed.raw)) ctx.budget_scope = v('group', 'inferred');
   if (x.duration_days) ctx.duration_days = v(x.duration_days, 'explicit');
   else if (keepSearch && prev?.duration_days) ctx.duration_days = { ...prev.duration_days, source: 'context' };
+  // Mentioning a place does not authorize a search around it: a radius applies only when the traveller asked for the
+  // surroundings ("near X", "within 10 km of X"), or kept asking about the same place after doing so.
+  const sameDest = !!prev?.destination && prev.destination.value === ctx.destination?.value;
+  if (ctx.destination) {
+    const near = x.place_scope === 'near' || (keepSearch && sameDest && !parsed.location && prev?.place_scope?.value === 'near');
+    ctx.place_scope = v(near ? 'near' : 'at', x.place_scope === 'near' ? 'explicit' : near ? 'context' : 'inferred');
+  }
   if (x.radius_km) ctx.radius_km = v(x.radius_km, 'explicit');
-  else if (ctx.destination) ctx.radius_km = v(cfg.nearRadiusKm, 'default');
+  else if (ctx.destination && keepSearch && sameDest && prev?.radius_km?.source === 'explicit' && !parsed.location) ctx.radius_km = { ...prev.radius_km, source: 'context' };
+  // Around a single site (a park, a museum) "near" means its neighbourhood; around a town, the wider area.
+  else if (ctx.destination) ctx.radius_km = v(findPlace(ctx.destination.value)?.kind === 'site' ? cfg.siteNearRadiusKm : cfg.nearRadiusKm, 'default');
   ctx.preferences = {
     easy: parsed.easy || (keepSearch ? prev?.preferences.easy : undefined) || undefined,
     challenging: parsed.challenging || (keepSearch ? prev?.preferences.challenging : undefined) || undefined,

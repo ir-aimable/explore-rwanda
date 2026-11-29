@@ -104,6 +104,7 @@ export interface AgentRecommendation {
   sources: { name: string; url?: string; retrieved_at?: string; last_verified?: string | null; confidence: string; verification: string }[];
   score: number; score_breakdown: Record<string, number>; reasons: string[]; warnings: string[];
   badges: ('best_match' | 'most_affordable' | 'closest' | 'best_group' | 'best_independent' | 'best_alternative')[];
+  role?: 'best_overall' | 'best_value' | 'alternative' | 'also_good' | 'extra';
   hard_status: string; source_group?: 'explore_rwanda' | 'outside'; budget?: BudgetBreakdown; trip?: Rec & { avg_rating?: number | null }; destination?: { external_refs: { name: string; url: string }[] }; link?: string; map_url?: string;
 }
 export interface WeatherInfo { place: string; date: string; available: boolean; reason?: string; source: string; retrieved_at?: string; temp_max?: number; temp_min?: number; rain_mm?: number; rain_probability?: number | null; wind_kmh?: number | null; advice?: string[] }
@@ -123,9 +124,11 @@ export interface RegistrationPreview {
 export interface GroupProposal { target_id: string; title: string; destination: string; activity?: string; date_from?: string; date_to?: string; people?: number; note: string }
 export interface Comparison { columns: { id: string; name: string }[]; rows: { key: string; label: string; values: string[] }[] }
 export interface AgentResult {
-  mode: 'discovery' | 'passthrough' | 'itinerary' | 'registration' | 'comparison' | 'weather' | 'reset';
+  mode: 'discovery' | 'info' | 'passthrough' | 'itinerary' | 'registration' | 'comparison' | 'weather' | 'reset';
   message: string; intents: string[]; understood: UnderstoodItem[]; recommendations: AgentRecommendation[]; alternatives: AgentRecommendation[]; further: AgentRecommendation[];
   other_activities?: AgentRecommendation[]; itinerary?: Itinerary; comparison?: Comparison; weather?: WeatherInfo[]; registration?: RegistrationPreview; group_proposal?: GroupProposal;
   limitations: string[]; sources_searched: SourceReport[]; actions: AgentAction[];
+  presentation?: 'shortlist' | 'more' | 'expanded'; remaining?: number; follow_up_question?: string;
+  answer?: { basis: 'web' | 'general_knowledge' | 'record'; sources: { title: string; url: string; page_age?: string | null }[]; retrieved_at: string };
 }
 export interface AgentReply { version: 2; agent: AgentResult; legacy?: AssistantReply; context: unknown }

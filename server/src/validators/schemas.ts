@@ -121,6 +121,7 @@ const dateRangeSchema = z.object({ dateFrom: date, dateTo: date, weekdays: z.arr
 const place = z.string().trim().max(100);
 export const travelContextSchema = z.object({
   origin: val(place).optional(), destination: val(place).optional(), radius_km: val(z.number().min(1).max(500)).optional(),
+  place_scope: val(z.enum(['at', 'near'])).optional(),
   activity: val(z.string().max(40)).optional(), budget: val(z.number().min(0).max(100_000_000)).optional(), currency: z.literal('RWF').default('RWF'),
   budget_interpretation: val(z.enum(['total', 'activity'])), budget_scope: val(z.enum(['per_person', 'group'])),
   date: val(dateRangeSchema).optional(), date_flexible: z.boolean().optional(), transport: val(z.enum(['public', 'private', 'any'])),
@@ -132,6 +133,8 @@ export const travelContextSchema = z.object({
     trip_id: z.number().int().positive().optional(), lat: z.number().min(-90).max(90).optional(), lng: z.number().min(-180).max(180).optional(),
     categories: z.array(z.string().max(30)).max(10).optional() })).max(12).optional(),
   active_plan: z.object({ target_id: z.string().max(120), name: z.string().max(160) }).optional(),
+  shown_ids: z.array(z.string().max(120)).max(80).optional(),
+  last_query: z.string().max(500).optional(),
 });
 const targetId = z.string().trim().min(3).max(120).regex(/^(kb|db|osm|web|gp|trip):[A-Za-z0-9:/_.-]+$/);
 export const agentSchema = z.object({

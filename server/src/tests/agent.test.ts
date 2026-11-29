@@ -9,6 +9,8 @@ import bcrypt from 'bcryptjs';
 import { Client, T, closeServer, db, setFixedNow, writeReport } from './harness.js';
 import { osmProvider, setExternalProviders, setGeocoder, type ExternalProvider } from '../services/agent/external.js';
 import { extractAgent } from '../services/agent/intent.js';
+import { setGeneralAnswerer } from '../services/agent/generalAnswer.js';
+import { MASTER_PROMPT, ASSISTANT_NAME } from '../services/ai/persona.js';
 import { summarize } from '../services/agent/budget.js';
 import { parseIntent, buildLexicon } from '../services/ai/nlp.js';
 import { airKm } from '../services/geo/rwanda.js';
@@ -395,4 +397,199 @@ test('travel agent: edge cases', async () => {
     const old = await anon.post('/search/assistant', { message: 'hiking next Saturday', lang: 'en' });
     assert.equal(old.status, 200); assert.ok(Array.isArray(old.json.trips));
   });
+});
+
+// ================================================================== presentation policy
+test('travel agent: recommendation presentation', async () => {
+  const anonP = anon;
+  const place = (r: any) => (r.trip?.destination ?? r.place?.name ?? r.title).toLowerCase();
+
+  await T('AG-P01', 'Broad budget request ("where can I go with 10k budget next weekend?")', 'At most 3 picks (4 only for added variety), best overall first, no two picks at the same place, roles instead of a long list; one refinement question', async () => {
+    const { agent: a } = await chat('where can I go with 10k budget next weekend?', undefined, {}, anonP);
+    assert.equal(a.presentation, 'shortlist');
+    assert.ok(a.recommendations.length >= 1 && a.recommendations.length <= 4, `${a.recommendations.length} picks`);
+    assert.equal(a.recommendations[0].role, 'best_overall');
+    assert.ok(a.recommendations.every((r: any) => r.role), 'every pick has a role');
+    assert.equal(new Set(a.recommendations.map(place)).size, a.recommendations.length, 'no repeated place');
+    assertExploreFirst(a.recommendations);
+    assert.doesNotMatch(a.message, /I found \d+ options/);
+    assert.equal(a.follow_up_question, 'Which kind of experience interests you most?', 'asks about the unknown: the kind of experience');
+    assert.ok(!a.weather, 'no weather cards when the forecast does not matter');
+    return `${a.recommendations.map((r: any) => `${r.role}: ${r.title}`).join('; ')} | remaining ${a.remaining}`;
+  });
+
+  await T('AG-P02', '"Show more options" after a shortlist', 'Same constraints, new picks only (nothing repeated), labelled as more', async () => {
+    const r1 = await chat('I have 10,000 RWF. What can I do around Kigali?', undefined, {}, anonP);
+    assert.ok(r1.agent.recommendations.length <= 4);
+    assert.ok(r1.agent.remaining > 0, 'more candidates kept for follow-up');
+    assert.ok(r1.agent.actions.some((x: any) => x.message === 'Show more options'));
+    const r2 = await chat('Show more options', r1.context, {}, anonP);
+    assert.equal(r2.agent.presentation, 'more');
+    const first = new Set(r1.agent.recommendations.map((r: any) => r.id));
+    assert.ok(r2.agent.recommendations.length > 0, 'more options found');
+    assert.ok(r2.agent.recommendations.every((r: any) => !first.has(r.id)), 'nothing repeated');
+    for (const r of r2.agent.recommendations) assert.notEqual(r.budget.verdict, 'over', 'budget still applied');
+    assert.equal(r2.context.travel.budget.value, 10000);
+    assert.ok(r2.agent.recommendations.every((r: any) => r.role !== 'best_overall'));
+    return `first: ${titles(r1.agent.recommendations).join(', ')} | more: ${titles(r2.agent.recommendations).join(', ')}`;
+  });
+
+  await T('AG-P03', '"Open trips on Explore Rwanda" / "show all matching published trips"', 'Expanded results: every matching bookable published trip, nothing else; no shortlist cap', async () => {
+    for (const [i, d] of ['2026-12-05', '2026-12-06', '2026-12-12', '2026-12-13', '2026-12-19'].entries())
+      await trip({ title: `Culture Walk ${i + 1}`, dest: [D.musanze, D.kivu, D.bigogwe, D.nyungwe, D.musanze][i], cat: 'culture', date: d, price: 4000 + i * 500 });
+    const { agent: a } = await chat('open trips on explore rwanda', undefined, {}, anonP);
+    assert.equal(a.presentation, 'expanded');
+    assert.ok(a.recommendations.every((r: any) => r.kind === 'platform_trip'), 'only published trips');
+    assert.ok(a.recommendations.length >= 5, `more than a shortlist: ${a.recommendations.length}`);
+    assert.ok([1, 2, 3, 4, 5].every((i) => titles(a.recommendations).includes(`Culture Walk ${i}`)), 'every open trip listed');
+    const r1 = await chat('hiking next Saturday', undefined, {}, anonP);
+    const r2 = await chat('Show all matching published trips', r1.context, {}, anonP);
+    assert.equal(r2.agent.presentation, 'expanded');
+    assert.ok(r2.agent.recommendations.every((r: any) => r.kind === 'platform_trip' && r.categories.includes('hiking') && r.trip.trip_date === NEXT_SAT), 'same constraints');
+    return `${a.recommendations.length} open trips; ${r2.agent.recommendations.length} hiking trips next Saturday`;
+  });
+
+  await T('AG-P04', 'Refinement question only about what is unknown', 'Activity + budget + date known → no question; activity known, no budget → asks for the budget', async () => {
+    const full = await chat('hiking next Saturday with 20,000 RWF', undefined, {}, anonP);
+    assert.equal(full.agent.follow_up_question, undefined);
+    const noBudget = await chat('hiking next Saturday', undefined, {}, anonP);
+    assert.match(noBudget.agent.follow_up_question ?? '', /budget/i);
+    assert.ok(noBudget.agent.actions.some((x: any) => /RWF/.test(x.label)));
+    // Answering the question through its chip refines the same search.
+    const broad = await chat('where can I go with 10k budget next weekend?', undefined, {}, anonP);
+    const chip = broad.agent.actions.find((x: any) => x.label === 'Nature');
+    const refined = await chat(chip.message, broad.context, {}, anonP);
+    assert.equal(refined.context.travel.activity?.value, 'nature');
+    assert.equal(refined.context.travel.budget?.value, 10000, 'budget kept');
+    assert.equal(refined.context.travel.date?.value.dateFrom, broad.context.travel.date.value.dateFrom, 'date kept');
+    assert.ok(refined.agent.recommendations.length <= 3);
+  });
+
+  await T('AG-P05', 'Shortlist selection rules (unit)', 'Weak candidates never fill the list; near-identical options are not repeated; best value is cheaper than the first pick; a 4th pick only adds a new activity', async () => {
+    const { selectShortlist } = await import('../services/agent/shortlist.js');
+    const rec = (id: string, score: number, cat: string, placeName: string, cost: number, kind = 'destination'): any => ({ id, title: id, kind, score, categories: [cat], place: { name: placeName, lat: 0, lng: 0 },
+      badges: [], budget: { per_person_known: cost, unknown: [] } });
+    const list = [rec('a', 80, 'hiking', 'P1', 9000), rec('a2', 78, 'hiking', 'P1', 8000), rec('b', 75, 'nature', 'P2', 3000), rec('c', 70, 'culture', 'P3', 6000),
+      rec('d', 68, 'boating', 'P4', 7000), rec('weak', 20, 'swimming', 'P5', 100)];
+    const broad = selectShortlist(list, { broad: true, placeNamed: false });
+    assert.deepEqual(broad.map((r: any) => r.id), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(broad.map((r: any) => r.role), ['best_overall', 'best_value', 'alternative', 'extra']);
+    const narrow = selectShortlist(list, { broad: false, placeNamed: false });
+    assert.equal(narrow.length, 3);
+    assert.ok(!narrow.some((r: any) => r.id === 'weak' || r.id === 'a2'));
+    assert.equal(selectShortlist([rec('x', 50, 'hiking', 'P', 1)], { broad: true, placeNamed: false }).length, 1, 'fewer when fewer fit');
+    // A named place: the organized trip and the independent visit there are both meaningful.
+    const there = selectShortlist([rec('t', 80, 'hiking', 'Nyungwe', 15000, 'platform_trip'), rec('i', 70, 'hiking', 'Nyungwe', 9000)], { broad: false, placeNamed: true });
+    assert.equal(there.length, 2);
+  });
+});
+
+// ================================================================== Explore Rwanda AI: informational answers
+test('travel agent: informational answers (Explore Rwanda AI)', async () => {
+  const asked: string[] = [];
+  setGeneralAnswerer(async (q) => { asked.push(q); return { text: 'Mountain gorillas can be seen all year; the dry seasons (June–September, December–February) make trails easier.', sources: [{ title: 'Visit Rwanda', url: 'https://www.visitrwanda.com/', page_age: null }], basis: 'web', retrieved_at: new Date().toISOString() }; });
+  try {
+    await T('AG-I01', '"When is the best time to see gorillas in Rwanda?"', 'An informational answer (no trip cards, no itinerary), labelled AI-generated with its sources', async () => {
+      const { agent: a } = await chat('When is the best time to see gorillas in Rwanda?');
+      assert.equal(a.mode, 'info');
+      assert.equal(a.recommendations.length, 0); assert.ok(!a.itinerary);
+      assert.match(a.message, /dry seasons/);
+      assert.equal(a.answer.basis, 'web'); assert.equal(a.answer.sources[0].url, 'https://www.visitrwanda.com/');
+      assert.ok(a.limitations.some((l: string) => /AI-generated/.test(l)));
+      assert.ok(a.intents.includes('information'));
+      return a.message;
+    });
+    await T('AG-I02', 'Discovery, planning and data-backed questions are not sent to the model', 'Trip search, itinerary, bus fare, destination record and greeting keep their own handling', async () => {
+      const before = asked.length;
+      assert.equal((await chat('Find a hiking trip in Nyungwe next Saturday.')).agent.mode, 'discovery');
+      assert.equal((await chat('Organize a two-day trip to Lake Kivu for four people.')).agent.mode, 'itinerary');
+      assert.equal((await chat('hello')).agent.mode, 'passthrough');
+      assert.equal((await chat('how much is the bus from Kigali to Musanze?')).agent.mode, 'passthrough');
+      assert.equal(asked.length, before, `model not called: ${asked.slice(before).join(' | ')}`);
+    });
+    await T('AG-I03', 'Model unavailable, question outside the records', 'An honest "can’t answer reliably now": no guess, no search, no cards', async () => {
+      setGeneralAnswerer(async () => null);
+      const { agent: a } = await chat('What should I pack for a gorilla trek?');
+      assert.equal(a.mode, 'info'); assert.equal(a.recommendations.length, 0);
+      assert.match(a.message, /can’t answer that reliably/);
+    });
+    await T('AG-I04', 'Intent: informational vs discovery (unit)', 'Knowledge questions are informational; requests for options, plans or bookings are not', async () => {
+      const lex = buildLexicon([{ slug: 'hiking', name_en: 'Hiking', name_rw: 'x' }], [], [], []);
+      const info = (m: string) => extractAgent(m, parseIntent(m, lex, '2026-11-04')).informational;
+      for (const m of ['When is the best time to see gorillas?', 'What should I pack for Nyungwe?', 'Is tap water safe to drink in Kigali?', 'Tell me about Rwandan food', 'Why is Rwanda called the land of a thousand hills?', 'How long is the Bisoke hike?'])
+        assert.equal(info(m), true, m);
+      for (const m of ['Find hiking trips next Saturday', 'Where can I go with 10k budget?', 'Plan a trip to Musanze', 'Are there waterfalls near Musanze?', 'Register me for the Bigogwe hike', 'show more options'])
+        assert.equal(info(m), false, m);
+    });
+    await T('AG-I05', 'Master prompt', 'Every model call uses the Explore Rwanda AI master prompt verbatim', async () => {
+      assert.equal(ASSISTANT_NAME, 'Explore Rwanda AI');
+      assert.match(MASTER_PROMPT, /^# GENERAL KNOWLEDGE, PERSONALITY, JUDGMENT AND COMMUNICATION FRAMEWORK/);
+      assert.match(MASTER_PROMPT, /Do not merely answer\.\n\nHelp people explore\.$/);
+    });
+  } finally { setGeneralAnswerer(null); }
+});
+
+// ================================================================== Destination Question Mode vs place-based search
+test('travel agent: asking about a place vs travelling to it', async () => {
+  const hints: any[] = [];
+  setGeneralAnswerer(async (_q, _l, _c, h) => { hints.push(h); return null; }); // no model: rule-based answers
+  const keys = (a: any) => a.understood.map((u: any) => u.key);
+  try {
+    await T('AG-D01', '"When is the best time to visit Nyandungu?"', 'Informational: answers seasonality; no search, no cards, no weather, no assumed transport or search area; offers a visit plan as a follow-up', async () => {
+      const { agent: a } = await chat('When is the best time to visit nyandungu?');
+      assert.equal(a.mode, 'info');
+      assert.equal(a.recommendations.length + a.alternatives.length + a.further.length, 0, 'no cards');
+      assert.ok(!a.weather && !a.itinerary);
+      assert.match(a.message, /all year/); assert.match(a.message, /June/);
+      for (const k of ['origin', 'transport', 'radius_km', 'budget', 'date', 'group_size']) assert.ok(!keys(a).includes(k), `does not assume ${k}`);
+      assert.ok(!a.sources_searched.some((s: any) => s.source === 'marketplace' || s.source === 'openstreetmap'), 'nothing searched');
+      assert.match(a.follow_up_question, /plan a visit to Nyandungu Eco-Park/);
+      assert.match(a.limitations[0], /General seasonal guidance/);
+      assert.equal(hints.at(-1).kind, 'informational'); assert.match(hints.at(-1).facts, /Nyandungu/, 'the model would get the place record');
+      return a.message.replace(/\n+/g, ' ');
+    });
+    await T('AG-D02', '"What is Nyandungu?" / "Is Nyandungu worth visiting?" / "How can I visit Nyandungu?"', 'Explain; advantages and limitations; how to get there (asks the starting point, assumes none)', async () => {
+      const what = (await chat('What is Nyandungu?')).agent;
+      assert.equal(what.mode, 'info'); assert.match(what.message, /wetland/); assert.equal(what.recommendations.length, 0);
+      const worth = (await chat('Is Nyandungu worth visiting?')).agent;
+      assert.equal(worth.mode, 'info'); assert.match(worth.message, /worth it if/i); assert.match(worth.message, /Keep in mind/);
+      const how = (await chat('How can I visit Nyandungu?')).agent;
+      assert.equal(how.mode, 'info'); assert.match(how.message, /Kabuga/); assert.match(how.message, /where you will start from/);
+      assert.ok(!keys(how).includes('origin') && !keys(how).includes('transport'));
+    });
+    await T('AG-D03', '"I want to visit Nyandungu." / "Plan a trip to Nyandungu." / "Are there trips to Nyandungu?"', 'Discovery at the place itself (no area search); an itinerary; published trips only', async () => {
+      const want = (await chat('I want to visit Nyandungu.')).agent;
+      assert.equal(want.mode, 'discovery'); assert.ok(want.recommendations.length > 0);
+      assert.ok(want.recommendations.every((r: any) => /nyandungu/i.test(r.title + ' ' + (r.trip?.destination ?? ''))), `only Nyandungu: ${titles(want.recommendations)}`);
+      assert.ok(!keys(want).includes('radius_km'), 'no search area');
+      const plan = (await chat('Plan a trip to Nyandungu.')).agent;
+      assert.equal(plan.mode, 'itinerary'); assert.match(plan.itinerary.title, /Nyandungu/);
+      const trips = (await chat('Are there trips to Nyandungu?')).agent;
+      assert.equal(trips.presentation, 'expanded');
+      assert.ok(trips.recommendations.every((r: any) => r.kind === 'platform_trip'));
+      assert.match(trips.message, /No published Explore Rwanda trip/); // none in the test data
+      assert.ok(trips.actions.some((x: any) => /near Nyandungu/.test(x.message)), 'nearby offered, not run');
+    });
+    await T('AG-D04', '"What can I do near Nyandungu?" / "Find places within 10 km of Nyandungu."', 'Nearby discovery (site radius, shown); geospatial search within the stated radius', async () => {
+      const near = (await chat('What can I do near Nyandungu?')).agent;
+      assert.equal(near.mode, 'discovery'); assert.ok(near.recommendations.length > 0);
+      assert.ok(near.recommendations.some((r: any) => !/nyandungu/i.test(r.title)), 'surroundings included');
+      assert.equal(near.understood.find((u: any) => u.key === 'radius_km')?.value, '15 km');
+      const within = (await chat('Find places within 10 km of Nyandungu.')).agent;
+      assert.equal(within.understood.find((u: any) => u.key === 'radius_km')?.value, '10 km');
+      assert.ok(within.recommendations.length > 0 && within.recommendations.every((r: any) => r.distance_km === undefined || r.distance_km <= 10), titles(within.recommendations).join(', '));
+      return `near: ${titles(near.recommendations).join(', ')} | within 10 km: ${titles(within.recommendations).join(', ')}`;
+    });
+    await T('AG-D05', 'Request kinds (unit)', 'Each phrasing maps to its intent', async () => {
+      const lex = buildLexicon([{ slug: 'hiking', name_en: 'Hiking', name_rw: 'x' }], [], [], []);
+      const kind = (m: string) => extractAgent(m, parseIntent(m, lex, '2026-11-04')).request_kind;
+      const want: [string, string][] = [['When is the best time to visit Nyandungu?', 'informational'], ['What is Nyandungu?', 'informational'], ['Is Nyandungu worth visiting?', 'evaluation'],
+        ['I want to visit Nyandungu.', 'discovery'], ['How can I visit Nyandungu?', 'logistics'], ['Plan a trip to Nyandungu.', 'planning'], ['Are there trips to Nyandungu?', 'marketplace'],
+        ['What can I do near Nyandungu?', 'nearby'], ['Find places within 10 km of Nyandungu.', 'geospatial']];
+      for (const [m, k] of want) assert.equal(kind(m), k, m);
+      // A radius is not a budget ("within 10 km" used to be read as RWF 10).
+      assert.equal(parseIntent('Find places within 10 km of Nyandungu.', lex, '2026-11-04').budget, undefined);
+      assert.equal(parseIntent('something under 10,000', lex, '2026-11-04').budget, 10000);
+    });
+  } finally { setGeneralAnswerer(null); }
 });

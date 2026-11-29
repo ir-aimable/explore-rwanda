@@ -18,13 +18,17 @@ import { getTrip } from '../search/tripService.js';
 import { todayStr } from '../../lib/time.js';
 import { agentConfig } from './config.js';
 import { buildContext, changedKeys, freshContext, isNewTopic } from './context.js';
-import { extractAgent, type AgentExtraction } from './intent.js';
+import { extractAgent, QUESTION_KINDS, type AgentExtraction, type RequestKind } from './intent.js';
 import { internalDestinations, kbByName, KNOWLEDGE_BASE, samePlace } from './knowledge.js';
 import { externalSearch, geocode } from './external.js';
 import { independentBudget, tripBudget, type BudgetLimit } from './budget.js';
 import { activityMatch, rankAndBadge } from './ranking.js';
 import { buildItinerary } from './itinerary.js';
+import { selectShortlist } from './shortlist.js';
+import { answerGeneral, type GeneralAnswer } from './generalAnswer.js';
+import { placeFor, recordFacts, ruleAnswer, type PlaceRecord } from './destinationAnswer.js';
 import { distanceKm, journey, placeMapUrl, pointOf, weatherFor } from './travel.js';
+import { findPlace } from '../geo/rwanda.js';
 import { activityPhrase, T, UNDERSTOOD } from './text.js';
 import type {
   AgentAction, AgentResult, ClientAction, Comparison, DestinationEntity, Lang, PlacePoint, Recommendation, RegistrationPreview,
@@ -48,6 +52,8 @@ export interface AgentReply {
 
 const PASSTHROUGH = new Set(['greeting', 'small_talk', 'help', 'blocked_action', 'blocked_private', 'route_info', 'place_info', 'trip_info']);
 const now = () => new Date().toISOString();
+/** "At" a site: the site itself (its own grounds, not the neighbourhood). */
+const SITE_KM = 2;
 const fmt = (n: number) => n.toLocaleString('en-US');
 
 /** Recently seen external places, so "plan option 2" works without searching again (per server instance). */
@@ -56,6 +62,46 @@ const remember = (e: DestinationEntity) => { recentEntities.set(e.id, { at: Date
 
 function empty(mode: AgentResult['mode'], message: string): AgentResult {
   return { mode, message, intents: [], understood: [], recommendations: [], alternatives: [], further: [], limitations: [], sources_searched: [], actions: [] };
+}
+
+interface InfoContent {
+  text: string; kind: RequestKind; basis: 'web' | 'general_knowledge' | 'record';
+  sources: GeneralAnswer['sources']; retrieved_at?: string; note?: string; question?: string; place?: PlaceRecord;
+}
+
+/** Destination Question Mode: the model's answer (with the place's record as context), else an answer built from the
+ *  record and general knowledge, else the rule reply about the destination, else an honest "I can't answer this now". */
+async function destinationQuestionReply(lang: Lang, kind: RequestKind, raw: string, ctx: TravelContext, legacy: any): Promise<AgentResult> {
+  const place = await placeFor(raw, ctx.destination?.source === 'explicit' ? ctx.destination.value : undefined);
+  const ans = await answerGeneral(raw, lang, ctx, { kind, facts: place ? recordFacts(place) : undefined });
+  if (ans) return infoReply(lang, { ...ans, kind, place }, ctx);
+  const rule = ruleAnswer(kind, raw, place, lang);
+  if (rule) return infoReply(lang, { text: rule.text, kind, basis: 'record', sources: [], note: rule.note, place,
+    question: place ? (lang === 'rw' ? `Wifuza ko ngufasha gutegura uruzinduko i ${place.name}?` : `Would you like me to help you plan a visit to ${place.name}?`) : undefined }, ctx);
+  if (legacy?.intent?.action === 'destination_info' && legacy.intent?.destAspect !== 'list') return { ...empty('passthrough', legacy.message), understood: [] };
+  return infoReply(lang, { kind, basis: 'record', sources: [], place,
+    text: lang === 'rw' ? 'Ntabwo nshobora gusubiza iki kibazo neza ubu: nta makuru yizewe mfite kuri cyo, kandi ibisubizo bishakishwa ku rubuga ntibiboneka ubu.'
+      : 'I can’t answer that reliably right now: my records don’t cover it, and live answers are not available at the moment.',
+    note: lang === 'rw' ? 'Nta gisubizo cyahimbwe.' : 'Nothing has been guessed.' }, ctx);
+}
+
+/** An informational answer: the text, how it is backed, an inline note, one follow-up question and relevant next steps
+ *  (offered, never run). No search results, no assumed context. */
+function infoReply(lang: Lang, c: InfoContent, ctx: TravelContext): AgentResult {
+  const rw = lang === 'rw';
+  const name = c.place?.name;
+  const target = c.place?.entity?.id;
+  const actions: AgentAction[] = [];
+  if (name && c.kind === 'logistics') actions.push({ label: rw ? 'Mvuye i Kigali' : 'From Kigali', message: `How do I get to ${name} from Kigali?` });
+  if (name && target) actions.push({ label: rw ? `Tegura uruzinduko i ${name}` : `Plan a visit to ${name}`, message: `Plan a trip to ${name}`, action: { type: 'plan', target_id: target } });
+  if (name && c.kind !== 'logistics') actions.push({ label: rw ? 'Nahagera nte?' : 'How do I get there?', message: `How can I visit ${name}?` });
+  if (name) actions.push({ label: rw ? `Ingendo zijya i ${name}` : `Trips to ${name}`, message: `Are there trips to ${name}?` });
+  const note = c.note ?? (c.basis === 'web'
+    ? (rw ? 'Igisubizo cya AI cyagenzuwe ku mbuga ziri hasi. Emeza ibiciro, amasaha n’amategeko mbere yo kugenda.' : 'AI-generated answer, checked against the pages listed. Confirm prices, hours and rules before you go.')
+    : (rw ? 'Igisubizo cya AI gishingiye ku bumenyi rusange n’amakuru ya Explore Rwanda, si ku makuru y’ubu. Emeza ibisobanuro by’ingenzi mbere yo kugenda.' : 'AI-generated answer from general knowledge and Explore Rwanda records, not live information. Confirm important details before you go.'));
+  return { ...empty('info', c.text), intents: ['information'], understood: understood(ctx, lang).filter((u) => u.source === 'explicit' && u.key !== 'radius_km'),
+    answer: { basis: c.basis, sources: c.sources, retrieved_at: c.retrieved_at ?? now() }, limitations: [note], actions: actions.slice(0, 3), follow_up_question: c.question,
+    sources_searched: c.basis === 'web' ? [{ source: 'web_search', status: 'ok', count: c.sources.length }] : [] };
 }
 
 // ------------------------------------------------------------------------------------------------ entry point
@@ -88,6 +134,18 @@ export async function runAgent(input: AgentInput): Promise<AgentReply> {
   const x = extractAgent(message, turn.intent);
   const ctx = buildContext(newTopic ? undefined : prevTravel, parsed, turn, x);
   if (newTopic && prevTravel?.origin && prevTravel.origin.source !== 'default') ctx.origin = { ...prevTravel.origin, source: 'context' };
+
+  // "Show more options" / "show all matching published trips" with no new constraint: continue the SAME search
+  // (same constraints, same request text) instead of starting over; "more" never repeats what was already shown.
+  const noNewConstraint = !parsed.category && !parsed.location && !parsed.date && parsed.budget === undefined && !parsed.people && !x.unknown_place;
+  if (prevTravel && noNewConstraint && ((x.more_options && prevTravel.last_results?.length) || x.all_trips)) {
+    const q = prevTravel.last_query ?? message;
+    const xq = { ...extractAgent(q, parseIntent(q, lex)), wants_itinerary: false };
+    const r = await discoveryReply(lang, prevTravel, xq, prevTravel, 'same', q, x.all_trips ? { expanded: true } : { more: true });
+    const travel: TravelContext = { ...prevTravel, last_results: r.snapshots.length ? r.snapshots : prevTravel.last_results, shown_ids: r.shownIds, last_query: q };
+    return { version: 2, agent: { ...r.agent, intents: x.intents }, context: { session: prevSession ?? {}, travel } };
+  }
+
   const legacy: any = await runAssistant(message, lang, sessionIn);
   const session: Session = legacy.context ?? {};
   const reply = (agent: AgentResult, travel = ctx): AgentReply => ({ version: 2, agent: { ...agent, intents: agent.intents.length ? agent.intents : x.intents }, legacy, context: { session, travel } });
@@ -113,17 +171,42 @@ export async function runAgent(input: AgentInput): Promise<AgentReply> {
   // a trip's details, one destination's details, clarification questions): kept as is.
   const la = legacy.intent?.action;
   const travelSignal = !!(ctx.activity || ctx.destination || ctx.budget || ctx.date || x.open_discovery || x.wants_itinerary || x.duration_days || x.experience);
-  if (legacy.clarification || PASSTHROUGH.has(la) || (la === 'destination_info' && legacy.intent?.destAspect !== 'list') || ((la === 'unknown' || la === 'greeting') && !travelSignal)) {
+  // Informational request (master prompt §5): a clear answer, not trip cards. Replies backed by the app's own data
+  // (a destination's record, a trip's details, bus fares, where a place is) and social replies stay rule-based;
+  // everything else the rules cannot answer goes to Explore Rwanda AI. Without a model, the rule reply is kept.
+  // Destination Question Mode ("When is the best time to visit Nyandungu?", "Is it worth visiting?", "How can I visit
+  // it?"): the question is answered; nothing is searched and no transport, date, budget or group size is assumed.
+  // Mentioning a place never authorizes a location search by itself. Only replies that answer from the app's data
+  // without searching (bus fares, where a place is, a trip's details) and social replies are kept from the rules.
+  if (QUESTION_KINDS.has(x.request_kind) && !PASSTHROUGH.has(la)) return reply(await destinationQuestionReply(lang, x.request_kind, message, ctx, legacy));
+  if (la === 'unknown' && !travelSignal) {
+    const ans = await answerGeneral(message, lang, ctx);
+    if (ans) return reply(infoReply(lang, { ...ans, kind: 'informational' }, ctx));
+  }
+  const searchKind = x.request_kind === 'nearby' || x.request_kind === 'geospatial' || x.request_kind === 'marketplace';
+  if (legacy.clarification || PASSTHROUGH.has(la) || (la === 'destination_info' && legacy.intent?.destAspect !== 'list' && !searchKind) || ((la === 'unknown' || la === 'greeting') && !travelSignal)) {
     return reply({ ...empty('passthrough', legacy.message), understood: [] });
   }
 
-  const result = await discoveryReply(lang, ctx, x, newTopic ? undefined : prevTravel, turn.mode, message);
-  const travel: TravelContext = { ...ctx, last_results: result.snapshots.length ? result.snapshots : ctx.last_results, active_plan: result.activePlan ?? ctx.active_plan };
+  const result = await discoveryReply(lang, ctx, x, newTopic ? undefined : prevTravel, turn.mode, message, { expanded: x.all_trips || x.request_kind === 'marketplace' });
+  const travel: TravelContext = { ...ctx, last_results: result.snapshots.length ? result.snapshots : ctx.last_results, active_plan: result.activePlan ?? ctx.active_plan,
+    shown_ids: result.shownIds, last_query: message };
   return reply(result.agent, travel);
 }
 
 // ------------------------------------------------------------------------------------------------ discovery
-interface DiscoveryOut { agent: AgentResult; snapshots: ResultSnapshot[]; activePlan?: TravelContext['active_plan'] }
+interface DiscoveryOut { agent: AgentResult; snapshots: ResultSnapshot[]; shownIds: string[]; activePlan?: TravelContext['active_plan'] }
+/** more: the next picks of the same search; expanded: every matching published trip instead of a shortlist. */
+interface PresentOpts { more?: boolean; expanded?: boolean }
+
+/** Categories whose experience is mostly indoors: heavy rain does not make them a worse choice. */
+const INDOOR = new Set(['culture', 'museum', 'food', 'shopping', 'art']);
+const isOutdoor = (r: Recommendation) => r.categories.some((c) => !INDOOR.has(c));
+/** Rain that changes the plan, not just a shower. */
+const heavyRain = (w: WeatherInfo) => w.available && ((w.rain_probability ?? 0) >= 70 || (w.rain_mm ?? 0) >= 10);
+/** Weather worth a card: it changes what to bring or whether to go (the forecast gave practical advice). */
+const materialWeather = (w: WeatherInfo) => w.available && (w.advice?.length ?? 0) > 0;
+const dayDiff = (a: string, b: string) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000);
 
 async function resolvePlace(name: string, internal: DestinationEntity[]): Promise<{ point?: PlacePoint; report?: SourceReport }> {
   const p = pointOf(name) ?? kbByName(name)?.point ?? internal.find((d) => norm(d.name) === norm(name))?.point;
@@ -136,7 +219,7 @@ function budgetLimit(ctx: TravelContext): BudgetLimit | undefined {
   return ctx.budget ? { amount: ctx.budget.value, scope: ctx.budget_scope.value, interpretation: ctx.budget_interpretation.value } : undefined;
 }
 
-async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction, prev: TravelContext | undefined, turnMode: string, raw: string): Promise<DiscoveryOut> {
+async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction, prev: TravelContext | undefined, turnMode: string, raw: string, opts: PresentOpts = {}): Promise<DiscoveryOut> {
   const cfg = agentConfig();
   const reports: SourceReport[] = [];
   const limitations: string[] = [];
@@ -168,14 +251,19 @@ async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction
   const days = ctx.duration_days?.value ?? 1;
   const people = ctx.group_size?.value ?? 1;
   const mode: TransportMode = ctx.transport.value === 'any' ? 'public' : ctx.transport.value;
-  const radius = ctx.radius_km?.value ?? cfg.nearRadiusKm;
+  // Place scope: a named SITE (a park, a museum…) means that site only, unless the traveller asked for its surroundings;
+  // a town or area keeps an area search. "Near <site>" uses a tighter default than "near <town>".
+  const isSite = !!destName && (findPlace(destName)?.kind === 'site' || internal.some((d) => norm(d.name) === norm(destName!)));
+  const siteOnly = isSite && ctx.place_scope?.value !== 'near';
+  const radius = siteOnly ? SITE_KM : ctx.radius_km?.value ?? cfg.nearRadiusKm;
   const limit = budgetLimit(ctx);
   const wanted = ctx.activity?.value;
   const areaFiltered = !!destName && !!center && center !== originPoint;
 
   // ---- Source A: marketplace. The existing discovery engine (hard filters on date, deadline, capacity, budget)
   // runs on the agent's merged constraints, so trip results always match what the agent understood.
-  const market = await discover(marketIntent(ctx, raw, people), 6);
+  // The whole relevant inventory is searched; only the presentation is short.
+  const market = await discover(marketIntent(ctx, raw, people), opts.expanded ? 50 : 15);
   const loc = (t: any) => localizeRec(t, lang);
   const legacyTrips: any[] = market.trips.map(loc), legacyAlt: any[] = market.alternatives.map(loc), legacyUnavail: any[] = market.unavailable.map(loc);
   const legacyNearby: any[] = (market.nearby?.trips ?? []).map(loc);
@@ -192,7 +280,7 @@ async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction
 
   // ---- Source C: external discovery, only when internal knowledge is thin (or events are asked)
   const internalHits = pool.filter(inArea).length;
-  if (center && (internalHits < 3 || x.wants_events)) {
+  if (center && (internalHits < 3 || x.wants_events) && !(siteOnly && internalHits > 0)) {
     const ext = await externalSearch({ center: { ...center, name: destName ?? originName }, radiusKm: areaFiltered ? radius : Math.min(radius * 1.5, 80), categories: wanted ? [wanted] : [], text: raw, wantsEvents: x.wants_events });
     reports.push(...ext.reports);
     const fresh = ext.items.filter((e) => actOk(e) && freeOk(e) && !internal.some((i) => samePlace(i, e)))
@@ -274,26 +362,71 @@ async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction
   // Without a destination, "near" means reachable from the starting point; open discovery spreads over categories.
   const geoRadius = areaFiltered ? radius : days > 1 ? 120 : 60;
   primary = rankAndBadge(primary, ctx, geoRadius);
-  // Explore Rwanda's own matches (published trips, listed destinations) come first; other options follow.
-  const pick = (list: Recommendation[]) => (!wanted && !areaFiltered ? diversify(list, 6) : list.slice(0, 6));
-  primary = [...pick(primary.filter(onPlatform)), ...pick(primary.filter((r) => !onPlatform(r)))];
-  const alternatives = rankAndBadge([...destRecs, ...tripRecs].filter((r) => r.hard_status === 'over_budget' || r.hard_status === 'not_bookable' || (r.kind === 'platform_trip' && r.hard_status === 'outside_area')).concat(nearbySame).filter((r, i, arr) => arr.findIndex((y) => y.id === r.id) === i), ctx, geoRadius)
-    .sort((a, b) => groupRank(a) - groupRank(b) || (a.budget?.over_by ?? 0) - (b.budget?.over_by ?? 0)).slice(0, 4);
+
+  // ---- Weather influences the ranking: for the leading candidates with a known day (a trip's date, or a request for
+  // a specific day or two), heavy rain lowers outdoor options and is explained. Forecasts are fetched once per option.
+  const wxDate = (r: Recommendation) => r.trip?.trip_date ?? (ctx.date && dayDiff(ctx.date.value.dateFrom, ctx.date.value.dateTo) <= 1 ? ctx.date.value.dateFrom : undefined);
+  const wxCache = new Map<string, Promise<WeatherInfo>>();
+  const wx = (r: Recommendation) => {
+    if (!r.place || !wxDate(r)) return undefined;
+    if (!wxCache.has(r.id)) wxCache.set(r.id, weatherFor(r.place, wxDate(r)!, r.categories));
+    return wxCache.get(r.id);
+  };
+  const weatherAsked = x.intents.includes('weather');
+  if (ctx.date && !opts.expanded) {
+    const lead = primary.filter((r) => r.place && wxDate(r)).slice(0, 6);
+    const ws = await Promise.all(lead.map((r) => wx(r)!));
+    lead.forEach((r, i) => {
+      if (isOutdoor(r) && heavyRain(ws[i])) {
+        r.score = Math.max(0, r.score - 8); r.score_breakdown.weather = -8;
+        r.warnings.unshift(`Heavy rain is forecast at ${ws[i].place} on ${ws[i].date} (${ws[i].rain_probability ?? '?'}% chance): consider another day or bring rain gear.`);
+      }
+    });
+    primary.sort((a, b) => b.score - a.score || (a.distance_km ?? 999) - (b.distance_km ?? 999));
+  }
+
+  // ---- Presentation: everything above is the full eligible list; only a short, varied selection is shown.
+  const broad = !wanted && !destName;
+  const order = (list: Recommendation[]) => (broad ? diversify(list, list.length) : list);
+  const ordered = [...order(primary.filter(onPlatform)), ...order(primary.filter((r) => !onPlatform(r)))];
+  const alreadyShown = new Set(opts.more ? prev?.shown_ids ?? [] : []);
+  const eligible = ordered.filter((r) => !alreadyShown.has(r.id));
+  const eligibleTrips = ordered.filter((r) => r.kind === 'platform_trip');
+  let picks: Recommendation[];
+  if (opts.expanded) picks = eligibleTrips;
+  else {
+    picks = selectShortlist(eligible, { broad, placeNamed: !!destName });
+    // The role labels replace the per-option badges in a shortlist; "more" picks are never the best overall.
+    for (const r of picks) { r.badges = []; if (opts.more && r.role === 'best_overall') r.role = 'also_good'; }
+  }
+  // Explore Rwanda's own options first, then by relevance.
+  const byScore = (a: Recommendation, b: Recommendation) => b.score - a.score;
+  picks = [...picks.filter(onPlatform).sort(byScore), ...picks.filter((r) => !onPlatform(r)).sort(byScore)];
+  const remaining = opts.expanded ? 0 : eligible.length - picks.length;
+  const tripsShown = picks.filter((r) => r.kind === 'platform_trip').length;
+
+  const alternatives = opts.more ? [] : rankAndBadge([...destRecs, ...tripRecs].filter((r) => r.hard_status === 'over_budget' || r.hard_status === 'not_bookable' || (r.kind === 'platform_trip' && r.hard_status === 'outside_area')).concat(nearbySame).filter((r, i, arr) => arr.findIndex((y) => y.id === r.id) === i), ctx, geoRadius)
+    .filter((r) => !opts.expanded || r.kind === 'platform_trip')
+    .sort((a, b) => groupRank(a) - groupRank(b) || (a.budget?.over_by ?? 0) - (b.budget?.over_by ?? 0)).slice(0, 3);
   if (alternatives[0]) alternatives[0].badges.push('best_alternative');
-  const further = primary.filter((r) => r.kind !== 'platform_trip').length < 3
+  // Further-away options only when nothing in the area fits (never as filler next to real matches).
+  const further = !primary.length && !opts.more
     ? destRecs.filter((r) => r.hard_status === 'outside_area' || r.hard_status === 'infeasible_duration').sort((a, b) => (a.distance_km ?? 999) - (b.distance_km ?? 999)).slice(0, 3)
       .sort((a, b) => groupRank(a) - groupRank(b)) : [];
   for (const r of further) if (r.hard_status === 'outside_area' && r.distance_km !== undefined) r.warnings.unshift(`About ${r.distance_km} km from ${destName ?? originName}: outside the area you asked about.`);
-  const otherActivities = relaxedCat.slice(0, 3).map((t) => { const r = tripRec(t, 'ok'); r.warnings.unshift('Different activity from the one you asked for.'); return r; });
+  const otherActivities = opts.more ? [] : relaxedCat.slice(0, 3).map((t) => { const r = tripRec(t, 'ok'); r.warnings.unshift('Different activity from the one you asked for.'); return r; });
 
-  // ---- Weather for the date, for the top places (only when a date is set)
+  // ---- Weather cards: only for presented options, for their own place and date, and only when the forecast
+  // matters (practical advice) or the traveller asked about the weather.
   let weather: WeatherInfo[] | undefined;
-  const pts = primary.filter((r) => r.place).slice(0, 2);
-  if (ctx.date && pts.length) {
-    const date = ctx.date.value.dateFrom;
-    weather = await Promise.all(pts.map((r) => weatherFor(r.place!, r.trip?.trip_date ?? date, r.categories)));
-    reports.push({ source: 'weather', status: weather.some((w) => w.available) ? 'ok' : 'empty', count: weather.filter((w) => w.available).length,
-      note: weather.length && !weather.some((w) => w.available) ? weatherReason(weather[0].reason) : undefined });
+  const wxShown = ctx.date && !opts.expanded ? picks.filter((r) => wx(r)).slice(0, 3) : [];
+  if (wxShown.length) {
+    const all = await Promise.all(wxShown.map((r) => wx(r)!));
+    reports.push({ source: 'weather', status: all.some((w) => w.available) ? 'ok' : 'empty', count: all.filter((w) => w.available).length,
+      note: !all.some((w) => w.available) ? weatherReason(all[0].reason) : undefined });
+    weather = all.filter((w) => (weatherAsked ? true : materialWeather(w)));
+    if (weatherAsked && !all.some((w) => w.available)) limitations.push(weatherReason(all[0].reason));
+    if (!weather.length) weather = undefined;
   }
 
   // ---- Itinerary: when planning was asked, or the active plan's constraints changed
@@ -301,7 +434,7 @@ async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction
   let activePlan: TravelContext['active_plan'];
   const changed = changedKeys(prev, ctx);
   const planChange = !!ctx.active_plan && turnMode === 'update' && changed.some((k) => ['budget', 'date', 'group_size', 'duration_days', 'transport', 'origin'].includes(k));
-  const wantsPlan = x.wants_itinerary || x.intents.includes('trip_planning') || x.intents.includes('custom_organization') || planChange;
+  const wantsPlan = !opts.more && !opts.expanded && (x.wants_itinerary || x.intents.includes('trip_planning') || x.intents.includes('custom_organization') || planChange);
   if (wantsPlan) {
     const pick = (planChange && primary.find((r) => r.id === ctx.active_plan!.target_id))
       || primary.find((r) => r.kind !== 'platform_trip' && r.kind !== 'group_proposal' && !!destName && (norm(r.title).includes(norm(destName)) || norm(destName).includes(norm(r.title))))
@@ -312,20 +445,22 @@ async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction
     }
   }
 
-  // ---- Message
+  // ---- Message: brief acknowledgment → what is shown and where it comes from → budget → assumptions.
   const parts: string[] = [];
   const changeText = turnMode === 'update' ? changed.map((k) => describeChange(k, ctx, lang)).filter(Boolean).join(', ') : '';
   if (changeText) parts.push(T(lang, 'updated', { what: changeText }));
-  const want = activityPhrase(lang, wanted, destName);
+  const want = activityPhrase(lang, wanted, destName, siteOnly);
+  const onER = picks.filter(onPlatform), outside = picks.filter((r) => !onPlatform(r));
   if (itinerary) parts.push(planChange && !x.wants_itinerary ? T(lang, 'plan_updated', { name: activePlan!.name, what: changeText || 'details' })
     : T(lang, 'plan_ready', { days: itinerary.days, name: itinerary.destinations[0], people: itinerary.people }));
-  else if (primary.length) parts.push(T(lang, 'found', { n: primary.length, what: want }));
-  // What is on Explore Rwanda, and what comes from outside it
-  const onER = primary.filter(onPlatform), outside = primary.filter((r) => !onPlatform(r));
-  if (primary.length && !itinerary) {
-    const nTrips = onER.filter((r) => r.kind === 'platform_trip').length;
-    parts.push(onER.length ? T(lang, 'on_er', { trips: nTrips, dests: onER.length - nTrips }) : T(lang, 'none_on_er'));
-    if (outside.length) parts.push(T(lang, 'outside_er', { n: outside.length }));
+  else if (opts.expanded) {
+    const tripWhat = [wanted ? activityPhrase(lang, wanted) : '', destName ?? ''].filter(Boolean).join(' · ');
+    parts.push(picks.length ? T(lang, 'all_trips', { n: picks.length, what: tripWhat }) : T(lang, 'all_trips_none', { what: tripWhat }));
+  }
+  else if (opts.more) parts.push(picks.length ? T(lang, 'more', { n: picks.length, what: want }) : T(lang, 'more_none'));
+  else if (picks.length) {
+    parts.push(T(lang, 'shortlist', { n: picks.length, what: want }));
+    parts.push(onER.length ? T(lang, 'pick_sources', { er: onER.length, out: outside.length }) : `${T(lang, 'none_on_er')} ${T(lang, 'pick_sources', { er: 0, out: outside.length })}`);
   }
   else if (alternatives.some((a) => a.hard_status === 'over_budget') && limit) parts.push(T(lang, 'over_all', { budget: limit.amount }));
   else parts.push(T(lang, 'found_none', { what: want }));
@@ -334,45 +469,64 @@ async function discoveryReply(lang: Lang, ctx: TravelContext, x: AgentExtraction
   const trips = primary.filter((r) => r.kind === 'platform_trip');
   if (itinerary && !trips.length && indep.length && (x.wants_trips || wanted)) parts.push(T(lang, 'no_trips'));
   if (ctx.experience.value === 'group' && !trips.length) parts.push(T(lang, 'group_note'));
-  const best = itinerary ? { budget: itinerary.budget } : primary[0];
+  const best = itinerary ? { budget: itinerary.budget } : opts.expanded ? undefined : picks[0];
   if (limit && best?.budget && best.budget.verdict !== 'over' && best.budget.remaining !== undefined)
     parts.push(T(lang, 'budget_left', { budget: limit.amount, scope: limit.scope, left: best.budget.remaining, unknown: best.budget.unknown.join(', ') }));
-  if (ctx.origin?.source === 'default' && (primary.length || itinerary)) parts.push(T(lang, 'assumed_origin', { origin: originName, mode: T(lang, mode === 'private' ? 'private' : 'public') }));
+  if (ctx.origin?.source === 'default' && (picks.length || itinerary) && !opts.more) parts.push(T(lang, 'assumed_origin', { origin: originName, mode: T(lang, mode === 'private' ? 'private' : 'public') }));
 
-  // ---- Limitations (honest uncertainty)
+  // ---- Limitations (honest uncertainty), about what is shown
   for (const r of reports) {
     if (r.status === 'error') limitations.push(`${sourceName(r.source)} could not be reached (${r.note ?? 'error'}). Results may be incomplete.`);
     if (r.status === 'not_configured' && r.source === 'web_search' && (internalHits < 3 || x.wants_events)) limitations.push('Web search is not configured on this server, so independent businesses and events from the web are not included.');
   }
-  if (primary.some((r) => r.budget?.unknown.length)) limitations.push('Some costs are unknown (shown as "unknown", never as zero). Totals include only known and estimated amounts.');
-  if (primary.some((r) => r.labels.includes('requires_confirmation') && r.kind !== 'group_proposal')) limitations.push('Destination details marked "Requires confirmation" have not been verified recently: confirm fees, opening hours and access before travelling.');
-  if (weather?.length && !weather.some((w) => w.available)) limitations.push(weatherReason(weather[0].reason));
+  if (picks.some((r) => r.budget?.unknown.length)) limitations.push('Some costs are unknown (shown as "unknown", never as zero). Totals include only known and estimated amounts.');
+  if (picks.some((r) => r.labels.includes('requires_confirmation') && r.kind !== 'group_proposal')) limitations.push('Destination details marked "Requires confirmation" have not been verified recently: confirm fees, opening hours and access before travelling.');
 
-  // ---- Next actions
+  // ---- One refinement question, only about something not already known, with its answers as chips.
+  const rwq = lang === 'rw';
+  let question: string | undefined;
   const actions: AgentAction[] = [];
-  const topIndep = primary.find((r) => r.kind === 'destination' || r.kind === 'external_place');
-  const topTrip = primary.find((r) => r.kind === 'platform_trip');
-  if (!itinerary && topIndep) actions.push({ label: lang === 'rw' ? `Ntegurira gahunda: ${topIndep.title}` : `Plan a trip to ${topIndep.title}`, message: `Plan a trip to ${topIndep.title}`, action: { type: 'plan', target_id: topIndep.id } });
-  if (topTrip?.trip) actions.push({ label: lang === 'rw' ? `Iyandikishe: ${topTrip.title}` : `Register for ${topTrip.title}`, message: `Register for ${topTrip.title}`, action: { type: 'register_preview', trip_id: topTrip.trip.id } });
-  const gp = primary.find((r) => r.kind === 'group_proposal');
-  if (gp) actions.push({ label: lang === 'rw' ? 'Nifuza urugendo rw’itsinda' : 'I’m interested in a group trip', message: 'Register my interest in a group trip', action: { type: 'interest', target_id: gp.id } });
-  const cmp = primary.filter((r) => r.kind === 'destination').slice(0, 2);
-  if (cmp.length === 2 && !itinerary) actions.push({ label: lang === 'rw' ? `Gereranya ${cmp[0].title} na ${cmp[1].title}` : `Compare ${cmp[0].title} and ${cmp[1].title}`, message: `Compare ${cmp[0].title} and ${cmp[1].title}`, action: { type: 'compare', target_ids: cmp.map((c) => c.id) } });
-  if (!primary.length && further[0]) actions.push({ label: lang === 'rw' ? `Ntegurira: ${further[0].title} (${further[0].distance_km} km)` : `Plan a trip to ${further[0].title} (${further[0].distance_km} km away)`, message: `Plan a trip to ${further[0].title}`, action: { type: 'plan', target_id: further[0].id } });
-  if (!primary.length && destName) actions.push({ label: lang === 'rw' ? 'Shakisha kugeza kuri km 100' : 'Search within 100 km', message: 'Search within 100 km' });
-  if (!primary.length && wanted && otherActivities.length) actions.push({ label: lang === 'rw' ? 'Ibindi bikorwa biri hafi' : 'Other activities nearby', message: `Any activity near ${destName ?? originName}` });
-  if (itinerary && itinerary.days === 1) actions.push({ label: lang === 'rw' ? 'Bikore iminsi 2' : 'Make it 2 days', message: 'Make it 2 days' });
-  if (!ctx.budget) actions.push({ label: lang === 'rw' ? 'Mfite RWF 20,000' : 'My budget is RWF 20,000', message: 'My budget is RWF 20,000' });
-  else actions.push({ label: lang === 'rw' ? 'Ibihendutse kurushaho' : 'Cheaper options', message: `Reduce my budget to ${fmt(Math.max(1000, Math.round(ctx.budget.value * 0.7 / 1000) * 1000))} RWF` });
-  if (!ctx.date) actions.push({ label: lang === 'rw' ? 'Muri iyi weekend' : 'This weekend', message: 'This weekend' });
+  if (picks.length && !itinerary && !opts.expanded) {
+    if (!wanted && !destName) {
+      question = T(lang, 'q_kind');
+      actions.push({ label: rwq ? 'Ibidukikije' : 'Nature', message: 'Show me nature experiences' },
+        { label: rwq ? 'Umuco' : 'Culture', message: 'Show me cultural experiences' },
+        { label: rwq ? 'Gutembera ku misozi' : 'Adventure', message: 'Show me hiking experiences' });
+    } else if (!ctx.budget) {
+      question = T(lang, 'q_budget');
+      actions.push(...[10000, 20000, 50000].map((n) => ({ label: `RWF ${fmt(n)}`, message: `My budget is RWF ${fmt(n)}` })));
+    } else if (!ctx.date) {
+      question = T(lang, 'q_date');
+      actions.push({ label: rwq ? 'Muri iyi weekend' : 'This weekend', message: 'This weekend' }, { label: rwq ? 'Ukwezi gutaha' : 'Next month', message: 'Next month' });
+    }
+  }
+  // Contextual follow-ups
+  if (opts.expanded && !picks.length && destName) actions.push(
+    { label: lang === 'rw' ? `Sura ${destName} ku giti cyawe` : `Visit ${destName} on your own`, message: `Plan a trip to ${destName}` },
+    { label: lang === 'rw' ? `Ibyo nakora hafi ya ${destName}` : `What can I do near ${destName}?`, message: `What can I do near ${destName}?` });
+  if (remaining > 0 && !itinerary && !opts.expanded) actions.push({ label: rwq ? 'Erekana andi mahitamo' : 'Show more options', message: 'Show more options' });
+  if (!opts.expanded && !itinerary && eligibleTrips.length > tripsShown) actions.push({ label: rwq ? `Ingendo zose zatangajwe (${eligibleTrips.length})` : `Show all matching published trips (${eligibleTrips.length})`, message: 'Show all matching published trips' });
+  const topIndep = picks.find((r) => r.kind === 'destination' || r.kind === 'external_place');
+  if (!itinerary && topIndep && !tripsShown) actions.push({ label: rwq ? `Ntegurira gahunda: ${topIndep.title}` : `Plan a trip to ${topIndep.title}`, message: `Plan a trip to ${topIndep.title}`, action: { type: 'plan', target_id: topIndep.id } });
+  const gp = picks.find((r) => r.kind === 'group_proposal');
+  if (gp) actions.push({ label: rwq ? 'Nifuza urugendo rw’itsinda' : 'I’m interested in a group trip', message: 'Register my interest in a group trip', action: { type: 'interest', target_id: gp.id } });
+  if (!primary.length && further[0]) actions.push({ label: rwq ? `Ntegurira: ${further[0].title} (${further[0].distance_km} km)` : `Plan a trip to ${further[0].title} (${further[0].distance_km} km away)`, message: `Plan a trip to ${further[0].title}`, action: { type: 'plan', target_id: further[0].id } });
+  if (!primary.length && destName) actions.push({ label: rwq ? 'Shakisha kugeza kuri km 100' : 'Search within 100 km', message: 'Search within 100 km' });
+  if (!primary.length && wanted && otherActivities.length) actions.push({ label: rwq ? 'Ibindi bikorwa biri hafi' : 'Other activities nearby', message: `Any activity near ${destName ?? originName}` });
+  if (itinerary && itinerary.days === 1) actions.push({ label: rwq ? 'Bikore iminsi 2' : 'Make it 2 days', message: 'Make it 2 days' });
+  if (ctx.budget) actions.push({ label: rwq ? 'Ibihendutse kurushaho' : 'Cheaper alternatives', message: `Reduce my budget to ${fmt(Math.max(1000, Math.round(ctx.budget.value * 0.7 / 1000) * 1000))} RWF` });
+  if (!question && tripsShown && ctx.experience.value === 'any' && !opts.expanded) actions.push({ label: rwq ? 'Ku giti cyanjye' : 'Independent travel', message: 'I want to travel independently' });
 
-  const snapshots: ResultSnapshot[] = [...primary, ...further].map((r) => ({ id: r.id, kind: r.kind, name: r.title, trip_id: r.trip?.id, lat: r.place?.lat, lng: r.place?.lng, categories: r.categories }));
+  const shown = [...picks, ...further];
+  const snapshots: ResultSnapshot[] = shown.slice(0, 12).map((r) => ({ id: r.id, kind: r.kind, name: r.title, trip_id: r.trip?.id, lat: r.place?.lat, lng: r.place?.lng, categories: r.categories }));
+  const shownIds = [...new Set([...(opts.more ? prev?.shown_ids ?? [] : []), ...shown.map((r) => r.id)])].slice(-80);
   return {
-    snapshots, activePlan,
+    snapshots, activePlan, shownIds,
     agent: {
       mode: itinerary ? 'itinerary' : 'discovery', message: parts.join(' '), intents: x.intents, understood: understood(ctx, lang),
-      recommendations: tagGroup(primary), alternatives: tagGroup(alternatives), further: tagGroup(further), other_activities: otherActivities.length ? tagGroup(otherActivities) : undefined,
-      itinerary, weather, group_proposal: groupProp, limitations: [...new Set(limitations)], sources_searched: reports, actions: actions.slice(0, 5),
+      recommendations: tagGroup(picks), alternatives: tagGroup(alternatives), further: tagGroup(further), other_activities: otherActivities.length ? tagGroup(otherActivities) : undefined,
+      itinerary, weather, group_proposal: groupProp, limitations: [...new Set(limitations)], sources_searched: reports, actions: actions.slice(0, question ? 5 : 4),
+      presentation: opts.expanded ? 'expanded' : opts.more ? 'more' : 'shortlist', remaining, follow_up_question: question,
     },
   };
 }
@@ -396,6 +550,8 @@ function diversify(sorted: Recommendation[], n: number) {
       per.set(c, (per.get(c) ?? 0) + 1); out.push(r);
     }
   }
+  // Order only: nothing is dropped, the rest follows by score.
+  for (const r of sorted) { if (out.length >= n) break; if (!out.includes(r)) out.push(r); }
   return out;
 }
 
@@ -468,7 +624,8 @@ export function understood(ctx: TravelContext, lang: Lang): UnderstoodItem[] {
   if (ctx.duration_days) add('duration_days', `${ctx.duration_days.value} ${lang === 'rw' ? 'iminsi' : ctx.duration_days.value === 1 ? 'day' : 'days'}`, ctx.duration_days.source);
   add('transport', ctx.transport.value === 'public' ? T(lang, 'public') : ctx.transport.value === 'private' ? T(lang, 'private') : 'any', ctx.transport.source);
   if (ctx.experience.value !== 'any') add('experience', ctx.experience.value === 'group' ? (lang === 'rw' ? 'hamwe n’abandi' : 'with a group') : (lang === 'rw' ? 'ku giti cyawe' : 'independent'), ctx.experience.source);
-  if (ctx.destination && ctx.radius_km) add('radius_km', `${ctx.radius_km.value} km`, ctx.radius_km.source);
+  // The search area is shown only when the traveller asked for one ("near X", "within 10 km").
+  if (ctx.destination && ctx.radius_km && ctx.place_scope?.value === 'near') add('radius_km', `${ctx.radius_km.value} km`, ctx.radius_km.source);
   return out;
 }
 

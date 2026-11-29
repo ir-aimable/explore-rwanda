@@ -1,6 +1,6 @@
 # Explore Rwanda - Automated Test Report
 
-Generated: 2026-11-22T17:44:50.565Z by `npm test` (server/src/tests). Results below are produced by the test run itself, not written by hand.
+Generated: 2026-11-29T21:55:25.505Z by `npm test` (server/src/tests). Results below are produced by the test run itself, not written by hand.
 
 **Total: 123 | Passed: 123 | Failed: 0**
 
@@ -101,7 +101,7 @@ Generated: 2026-11-22T17:44:50.565Z by `npm test` (server/src/tests). Results be
 | AI-14 | Kinyarwanda request is understood and answered in Kinyarwanda | hiking, 10000, weekend; message in rw | Matched expected result (all assertions passed) | PASS |  |
 | AI-15 | Follow-up refinement uses previous context ("what about Sunday?") | Keeps hiking+budget, switches to Sunday -> none, with hints | Matched expected result (all assertions passed) | PASS |  |
 | AI-16 | Results are database-grounded: cancelling a trip removes it from recommendations at once | Cheap Sat Hike disappears after cancel | Matched expected result (all assertions passed) | PASS |  |
-| AI-18 | Small talk gets a friendly reply that steers back to trip planning, with live suggestions | "How are you?" -> "I am fine"; thanks/bye/who handled; suggestion chips return real trips | How are you? -> I am fine, thank you for asking! 😊 How can Explore Rwanda help you with your trip? Here are a few ideas: | PASS |  |
+| AI-18 | Small talk gets a friendly reply that steers back to trip planning, with live suggestions | "How are you?" -> "I am fine"; thanks/bye/who handled; suggestion chips return real trips | How are you? -> I am fine, thank you for asking. What would you like to explore in Rwanda? Here are a few ideas: | PASS |  |
 | AI-19 | Open requests for ideas get real recommendations; nonsense gets a friendly fallback | recommend -> open trips only; unknown -> suggestions, no trips | Matched expected result (all assertions passed) | PASS |  |
 | AI-20 | Regression: available trip with an unknown cost is NOT reported as no match; short follow-ups keep the search | Bigogwe -> UNCONFIRMED; "Musanze" -> destination/origin question; "Destination" keeps activity/budget/date; "Under 5k" updates only the budget | MATCHED_AVAILABLE_AFFORDABILITY_UNCONFIRMED -> clarification -> MATCHED_AVAILABLE_AFFORDABILITY_UNCONFIRMED -> MATCHED_ABOVE_BUDGET | PASS |  |
 | AI-21 | Result states come from the database: full, registration closed, other date, confirmed vs unconfirmed, genuine no match | Each query returns its own state; unbookable trips are never listed as recommendations | Matched expected result (all assertions passed) | PASS |  |

@@ -89,20 +89,20 @@ export function whenPhrase(d: { dateFrom: string; dateTo: string; label: string;
   return L(lang, `hagati ya ${day(d.dateFrom)} na ${day(d.dateTo)}`, `between ${day(d.dateFrom)} and ${day(d.dateTo)}`);
 }
 
-const ASK = (lang: Lang) => L(lang, 'Explore Rwanda yagufasha ite ku rugendo rwawe?', 'How can Explore Rwanda help you with your trip?');
+const ASK = (lang: Lang) => L(lang, 'Ni iki wifuza kumenya cyangwa gusura mu Rwanda?', 'What would you like to explore in Rwanda?');
 
 /** One short, friendly line per conversational cue, in the order they should be said. */
 const SOCIAL_LINE: Record<Social, (lang: Lang) => string> = {
-  greeting: (lang) => L(lang, 'Muraho! 👋', 'Hello! 👋'),
-  how_are_you: (lang) => L(lang, 'Ndaho neza, urakoze kubaza! 😊', 'I am fine, thank you for asking! 😊'),
-  feeling_good: (lang) => L(lang, 'Nishimiye kubyumva!', 'Glad to hear that!'),
-  thanks: (lang) => L(lang, 'Nta kibazo, ni ibyishimo kugufasha!', 'You are welcome, happy to help!'),
-  compliment: (lang) => L(lang, 'Urakoze cyane, ni wowe mwiza!', 'Thank you, that is very kind of you!'),
+  greeting: (lang) => L(lang, 'Muraho!', 'Hello!'),
+  how_are_you: (lang) => L(lang, 'Ndaho neza, urakoze kubaza.', 'I am fine, thank you for asking.'),
+  feeling_good: (lang) => L(lang, 'Nishimiye kubyumva.', 'Good to hear.'),
+  thanks: (lang) => L(lang, 'Nta kibazo.', 'You are welcome.'),
+  compliment: (lang) => L(lang, 'Urakoze cyane.', 'Thank you, that is kind of you.'),
   who: (lang) => L(lang,
-    'Ndi Umufasha wa Explore Rwanda: ngufasha kubona ingendo zifunguye, ahantu heza, ibiciro n’imyanya isigaye mu Rwanda.',
-    'I am the Explore Rwanda Assistant. I help you find open trips, great places, prices and available spaces across Rwanda.'),
-  affirm: (lang) => L(lang, 'Ni byiza!', 'Great!'),
-  bye: (lang) => L(lang, 'Murabeho! Mugire urugendo rwiza mu Rwanda.', 'Goodbye! Have a wonderful time exploring Rwanda.'),
+    'Ndi Explore Rwanda AI, umujyanama w’ingendo mu Rwanda: nsobanura ahantu n’ibikorwa, ngufasha guhitamo aho ujya, ngutegurira urugendo hakurikijwe transport n’ingengo y’imari, kandi nshaka ingendo zatangajwe kuri Explore Rwanda.',
+    'I am Explore Rwanda AI, a travel advisor for Rwanda. I explain places and activities, help you choose where to go, plan trips with transport and budget, and find published Explore Rwanda trips.'),
+  affirm: (lang) => L(lang, 'Sawa.', 'All right.'),
+  bye: (lang) => L(lang, 'Murabeho! Mugire urugendo rwiza mu Rwanda.', 'Goodbye, and enjoy exploring Rwanda.'),
 };
 const ORDER: Social[] = ['greeting', 'how_are_you', 'feeling_good', 'thanks', 'compliment', 'who', 'affirm', 'bye'];
 /** Short opener used before search results, e.g. "Hello! I am fine, thank you for asking!" */
@@ -171,8 +171,8 @@ export const msg = {
   reset: (lang: Lang) => L(lang, 'Sawa, dutangire bushya. Urashaka gukora iki?', 'Okay, starting a new search. What would you like to do?'),
   changeOriginChip: (lang: Lang) => L(lang, 'Hindura aho nturuka', 'Change starting location'),
   greeting: (lang: Lang) => L(lang,
-    'Muraho! 👋 Ndi Umufasha wa Explore Rwanda. Mbwira icyo ushaka gukora, ahantu, itariki cyangwa amafaranga ufite, nkushakire ingendo zifunguye. Cyangwa uhitemo kimwe muri ibi:',
-    'Hello! 👋 I am the Explore Rwanda Assistant. Tell me what you would like to do, where, when or your budget, and I will find open trips for you. Or pick one of these:'),
+    'Muraho! Ndi Explore Rwanda AI. Nagufasha kuvumbura ahantu, gusubiza ibibazo ku Rwanda, gutegura urugendo hakurikijwe ingengo y’imari yawe, cyangwa kubona urugendo rwatangajwe. Ni iki wifuza gusura? Ushobora no guhera kuri kimwe muri ibi:',
+    'Hello! I am Explore Rwanda AI. I can help you discover places, answer questions about Rwanda, plan a trip within your budget or find a published trip. What would you like to explore? You can also start with one of these:'),
   smallTalk: (social: Social[], lang: Lang) => {
     // "I'm good, thanks" answers our question, so the thanks there is not a thank-you to reply to.
     const cues = social.includes('feeling_good') ? social.filter((k) => k !== 'thanks' && k !== 'affirm') : social;
@@ -181,21 +181,21 @@ export const msg = {
     return `${lines.join(' ')} ${ASK(lang)} ${L(lang, 'Dore ibitekerezo bike:', 'Here are a few ideas:')}`;
   },
   help: (lang: Lang) => L(lang,
-    'Nshimishijwe no kugufasha! Mbwira mu magambo yawe icyo ushaka: igikorwa (urugero gutembera ku musozi, koga, inyamaswa), ahantu, itariki n’amafaranga ufite. Nzakwereka ingendo zifunguye, ibiciro n’imyanya isigaye. Unambaze no ku hantu (urugero “Ahasurwa ku buntu”, “Mbwira ibya Lake Kivu”) cyangwa ibijyanye n’urugendo (ibirimo, aho muhurira, ibyo kwitwaza). (Sinshobora guhindura amakuru cyangwa kwemeza abiyandikishije.)',
-    'Happy to help! Just tell me in your own words what you are looking for: an activity (hiking, swimming, safari…), a place, a date and your budget. I will show you open trips with real prices and spaces left. You can also ask about destinations (“any free destinations?”, “tell me about Lake Kivu”) or a trip’s details (what’s included, where to meet, what to bring). (I cannot change data or approve registrations.)'),
+    'Mbwira mu magambo yawe icyo ushaka: igikorwa (urugero gutembera ku musozi, koga, inyamaswa), ahantu, itariki n’amafaranga ufite. Nzakwereka ingendo zifunguye, ibiciro n’imyanya isigaye. Unambaze no ku hantu (urugero “Ahasurwa ku buntu”, “Mbwira ibya Lake Kivu”) cyangwa ibijyanye n’urugendo (ibirimo, aho muhurira, ibyo kwitwaza). (Sinshobora guhindura amakuru cyangwa kwemeza abiyandikishije.)',
+    'Tell me in your own words what you are looking for: an activity (hiking, culture, wildlife…), a place, a date or a budget. I will shortlist the best options, from published Explore Rwanda trips to places you can visit on your own, with costs marked as confirmed, estimated or unknown. You can also ask general questions (“when is the dry season?”, “what should I pack for Nyungwe?”), ask me to plan a trip, or ask about a trip’s details. (I cannot change data or approve registrations.)'),
   recommend: (lang: Lang, n: number) => (n
     ? L(lang,
       `Dore ingendo ${n} nkugiriye inama, zifunguye kandi zifite imyanya. Nshobora kuzitoranya neza nimbwira igikorwa, itariki cyangwa amafaranga ufite.`,
       `Here ${n === 1 ? 'is a trip' : `are ${n} trips`} I would recommend right now, open and with spaces left. Tell me an activity, a date or your budget and I can narrow it down.`)
     : L(lang, 'Ubu nta rugendo rufunguye ruhari.', 'There are no open trips right now.')),
   unknown: (lang: Lang) => L(lang,
-    'Simbyumvise neza 🤔, ariko nakwishimira kugufasha gutegura urugendo! Nshobora gushaka ingendo hakurikijwe igikorwa, ahantu, itariki cyangwa amafaranga, no kukubwira ibyerekeye ahantu ho gusura. Gerageza kimwe muri ibi:',
-    'I am not sure I understood that 🤔, but I would love to help you plan something! I can find trips by activity, place, date or budget, and tell you about destinations, including free ones. Try one of these:'),
+    'Simbyumvise neza. Nshobora gusubiza ibibazo ku Rwanda, kukugira inama y’aho wasura, kugutegurira urugendo hakurikijwe ingengo y’imari, cyangwa gushaka ingendo zatangajwe. Gerageza kimwe muri ibi:',
+    'I did not quite understand that. I can answer questions about Rwanda, suggest places to visit, plan a trip within a budget or find published trips. Try one of these:'),
   suggestionsTitle: (lang: Lang) => L(lang, 'Ushobora kandi kugerageza:', 'You could also try:'),
   clarify: (lang: Lang) => ({
     question: L(lang,
-      'Nshaka kugufasha neza. Ni ikihe gikorwa ushaka (urugero gutembera ku musozi, koga), kandi ufite ingengo y’imari cyangwa itariki runaka?',
-      'I would love to help! What kind of activity are you in the mood for (for example hiking or swimming), and do you have a budget or date in mind?'),
+      'Ni ubuhe bunararibonye wifuza kurusha ibindi, urugero gutembera ku musozi, umuco, inyamaswa cyangwa ku kiyaga?',
+      'What kind of experience interests you most, for example hiking, culture, wildlife or time by a lake?'),
     options: lang === 'rw'
       ? ['Gutembera ku musozi muri weekend', 'Koga munsi ya RWF 15,000', 'Ibidukikije ku cyumweru']
       : ['Hiking this weekend', 'Swimming under RWF 15,000', 'A nature activity on Sunday'],

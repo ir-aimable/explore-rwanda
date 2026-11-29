@@ -1067,3 +1067,18 @@ details.ag-section > summary { cursor: pointer; margin-top: 14px; list-style-pos
 .ag-group-outside { margin-top: 18px; padding-top: 4px; border-top: 1px dashed var(--line-strong); }
 .ag-group-outside .ag-section-title .ico { color: var(--ink-soft); }
 .ag-card.is-outside { background: var(--mist); }
+
+/* Recommendation shortlist: numbered picks with their role, one follow-up question */
+.ag-picks { list-style: none; counter-reset: pick; margin: 6px 0 0; padding: 0; }
+.ag-picks > li { counter-increment: pick; margin-top: 12px; }
+.ag-picks > li > .ag-card { margin-top: 4px; }
+.ag-pick-role { margin: 0; font-weight: 700; color: var(--forest); }
+.ag-pick-role::before { content: counter(pick) ". "; }
+.ag-shortlist-note { margin: 10px 0 0; }
+.ag-followup { margin: 14px 0 0; }
+
+/* Informational answers from Explore Rwanda AI */
+.ag-info-text { margin: 0 0 8px; white-space: pre-line; overflow-wrap: anywhere; }
+.ag-info .pills { margin-top: 4px; }
+.ag-info-sources { margin: 6px 0 0; overflow-wrap: anywhere; }
+.ag-info-note { margin: 2px 0 6px; font-style: italic; }
